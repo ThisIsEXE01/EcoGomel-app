@@ -186,12 +186,14 @@ class WasteListApiTests(ApiTestCase):
         {"category": "Несуществующая"},
         {"code": "zzz"},
         {"search": "кракозябра"},
+        {"search": "?"},
+        {"search": "...", "category": "Пластик"},
     ):
       with self.subTest(params=params):
         self.assertEqual(self.assert_json(self.client.get(self.url, params)), [])
 
   def test_blank_or_too_short_search_does_not_filter(self):
-    for value in ("", "   ", "...", "а"):
+    for value in ("", "   ", "а"):
       with self.subTest(search=value):
         self.assertEqual(len(self.ids({"search": value})), 3)
 

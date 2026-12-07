@@ -90,7 +90,10 @@ def waste_list(request):
   # SQLite не учитывает регистр кириллицы в LIKE, а JSON хранит ключевые
   # слова с Unicode-экранированием. Сравниваем уже декодированные значения.
   category = request.GET.get('category', '').strip().casefold()
-  groups = get_word_lemmas(request.GET.get('search', ''))
+  search_query = request.GET.get('search', '').strip()
+  groups = get_word_lemmas(search_query)
+  if search_query and not groups and not any(char.isalnum() for char in search_query):
+    return JsonResponse([], safe=False)
   queryset = WasteItem.objects.filter(filters)
   data = [
       waste_to_dict(item) for item in queryset.iterator()
