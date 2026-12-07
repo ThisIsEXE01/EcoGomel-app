@@ -15,7 +15,6 @@
 """
 
 import io
-import unittest
 from decimal import Decimal
 
 from django.core.management import call_command
@@ -151,13 +150,7 @@ class WasteListApiTests(ApiTestCase):
     self.assertEqual(self.ids({"category": "Пластик"}), [self.pet.id])
     self.assertEqual(self.ids({"category": "Стекло"}), [self.glass.id])
 
-  @unittest.expectedFailure
   def test_filter_by_category_ignores_case_for_cyrillic(self):
-    """Известная проблема: SQLite iexact не учитывает регистр кириллицы.
-
-    category=пластик не находит «Пластик». Когда это починят, тест начнёт
-    «неожиданно проходить» — тогда нужно убрать декоратор expectedFailure.
-    """
     self.assertEqual(self.ids({"category": "пластик"}), [self.pet.id])
 
   def test_filter_by_code(self):
