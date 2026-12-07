@@ -26,6 +26,7 @@
     }
 
     .page-title {
+      overflow-wrap: anywhere;
       font-size: 2.2rem;
       font-weight: 700;
       margin-bottom: 8px;
@@ -104,6 +105,8 @@
       display: flex;
       justify-content: space-between;
       align-items: baseline;
+      gap: 6px 16px;
+      flex-wrap: wrap;
       margin-bottom: 24px;
     }
     .categories-section-header h2 {
@@ -287,47 +290,6 @@
       'Бытовая химия': 'battery.svg'
     };
 
-    function escapeHtml(value) {
-      return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    let cachedWasteItems = [];
-    let currentSearchQuery = '';
-    let currentCategoryFilter = null;
-
-    function filterItemsBySearch(items, query) {
-      const normalized = String(query || '').trim().toLowerCase();
-      if (!normalized) return items;
-
-      return items.filter(item => {
-        const nameMatch = item.name && item.name.toLowerCase().includes(normalized);
-        const codeMatch = item.code && item.code.toLowerCase().includes(normalized);
-        const categoryMatch = item.category && item.category.toLowerCase().includes(normalized);
-        const keywordsMatch = Array.isArray(item.keywords) && item.keywords.some(k => k.toLowerCase().includes(normalized));
-        return nameMatch || codeMatch || categoryMatch || keywordsMatch;
-      });
-    }
-
-    function syncCatalogUrl() {
-      const params = new URLSearchParams();
-      if (currentSearchQuery) params.set('search', currentSearchQuery);
-      if (currentCategoryFilter) params.set('category', currentCategoryFilter);
-      const queryString = params.toString();
-      try {
-        history.replaceState(null, '', queryString ? `waste.html?${queryString}` : 'waste.html');
-      } catch (error) {}
-    }
-
-    function renderCatalog() {
-      const searchedItems = filterItemsBySearch(cachedWasteItems, currentSearchQuery);
-      renderCategoriesCatalog(searchedItems, currentCategoryFilter, currentSearchQuery);
-    }
-
     function renderCategoriesCatalog(allWasteItems = [], activeCategoryFilter = null, searchQuery = '') {
       if (searchQuery) {
         document.title = `${searchQuery} — поиск — ЭкоГомель`;
@@ -335,7 +297,7 @@
         document.title = activeCategoryFilter ? `${activeCategoryFilter} — ЭкоГомель` : 'Все категории — ЭкоГомель';
       }
 
-      const categoriesMap = {};
+      const categoriesMap = Object.create(null);
       
       allWasteItems.forEach(item => {
         const catName = item.category || 'Прочее';
@@ -353,7 +315,11 @@
 
       const quickButtonsHtml = quickCategoryNames.map(catName => {
         const isActive = activeCategoryFilter === catName;
-        return `<a href="#" class="quick-cat-btn ${isActive ? 'active' : ''}" data-category="${escapeHtml(catName)}" aria-pressed="${isActive}">${escapeHtml(catName)}</a>`;
+        const params = new URLSearchParams();
+        if (searchQuery) params.set('search', searchQuery);
+        if (!isActive) params.set('category', catName);
+        const href = params.size ? `waste.html?${params}` : 'waste.html';
+        return `<a href="${escapeHtml(href)}" class="quick-cat-btn ${isActive ? 'active' : ''}" data-category="${escapeHtml(catName)}" aria-pressed="${isActive}">${escapeHtml(catName)}</a>`;
       }).join('');
 
       const displayedCategories = activeCategoryFilter
@@ -362,7 +328,7 @@
 
       const categoryCardsHtml = displayedCategories.map(catName => {
         const items = categoriesMap[catName];
-        const icon = CATEGORY_ICONS[catName] || 'plastic.svg';
+        const icon = Object.hasOwn(CATEGORY_ICONS, catName) ? CATEGORY_ICONS[catName] : 'plastic.svg';
 
         // Убраны лишние пробелы
         const itemsListHtml = items.map(item => `
@@ -374,13 +340,13 @@
           </li>`).join('');
 
         return `
-          <div class="cat-block" id="cat-${catName}">
+          <div class="cat-block" id="cat-${escapeHtml(catName)}">
             <div class="cat-block__header">
               <div class="cat-block__icon-box">
-                <img src="${icon}" alt="${catName}">
+                <img src="${icon}" alt="${escapeHtml(catName)}">
               </div>
               <div>
-                <h3 class="cat-block__title">${catName}</h3>
+                <h3 class="cat-block__title">${escapeHtml(catName)}</h3>
                 <span class="cat-block__desc">Всего позиций в базе: ${items.length}</span>
               </div>
             </div>
@@ -406,13 +372,13 @@
         <h1 class="page-title">${pageTitle}</h1>
         <p class="page-subtitle">Найдите нужный предмет и узнайте, как подготовить его к сдаче и куда отнести в Гомеле.</p>
 
-        <div class="catalog-search">
+        <form class="catalog-search" action="waste.html">
           <div class="catalog-search__input-wrapper">
             <img src="search.svg" alt="Поиск">
-            <input type="text" id="catalogSearchInput" class="catalog-search__input" value="${escapeHtml(searchQuery)}" placeholder="Название предмета, например: батарейка или термометр">
+            <input type="text" id="catalogSearchInput" name="search" aria-label="Поиск по каталогу отходов" class="catalog-search__input" value="${escapeHtml(searchQuery)}" placeholder="Название предмета, например: батарейка или термометр">
           </div>
-          <button id="catalogSearchBtn" class="btn btn--primary">Найти</button>
-        </div>
+          <button id="catalogSearchBtn" type="submit" class="btn btn--primary">Найти</button>
+        </form>
 
         <div class="quick-categories" ${quickCategoryNames.length === 0 ? 'style="display:none;"' : ''}>
           <span class="quick-categories__label">Фильтр по категориям:</span>
@@ -431,41 +397,13 @@
         </div>
       `;
 
-      const searchInput = document.getElementById('catalogSearchInput');
-      const searchBtn = document.getElementById('catalogSearchBtn');
-      const doSearch = () => {
-        currentSearchQuery = searchInput.value.trim();
-        currentCategoryFilter = null;
-        syncCatalogUrl();
-        renderCatalog();
-
-        const nextInput = document.getElementById('catalogSearchInput');
-        if (nextInput) {
-          nextInput.focus();
-          nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
-        }
-      };
-      if (searchBtn && searchInput) {
-        searchBtn.addEventListener('click', doSearch);
-        searchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') doSearch(); });
-      }
-
-      const quickList = document.querySelector('.quick-categories__list');
-      if (quickList) {
-        quickList.addEventListener('click', (event) => {
-          const button = event.target.closest('.quick-cat-btn');
-          if (!button) return;
+      if (isFileProtocol) {
+        const form = contentContainer.querySelector('.catalog-search');
+        form.addEventListener('submit', (event) => {
           event.preventDefault();
-          filterByCategory(button.dataset.category);
+          window.location.search = new URLSearchParams(new FormData(form)).toString();
         });
       }
-    }
-
-    function filterByCategory(categoryName) {
-      currentCategoryFilter = currentCategoryFilter === categoryName ? null : categoryName;
-      syncCatalogUrl();
-      renderCatalog();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function renderWasteDetail(item, points) {
@@ -488,7 +426,8 @@
               <div class="point-card__footer"><span>${escapeHtml(p.working_hours)}</span></div>
             </div>
           `).join('')
-        : '<p class="card__count">Пункты приёма пока не указаны.</p>';
+        : (points ? '<p class="card__count">Пункты приёма пока не указаны.</p>'
+                  : '<p role="alert">Не удалось загрузить пункты приёма.</p>');
 
       contentContainer.innerHTML = `
         <div class="breadcrumbs">
@@ -520,29 +459,44 @@
       `;
     }
 
+    function showMissingItem() {
+      document.title = 'Отход не найден — ЭкоГомель';
+      contentContainer.innerHTML = '<h1>Отход не найден</h1><a href="waste.html">Все категории</a>';
+    }
+
     async function initWastePage() {
       const params = new URLSearchParams(window.location.search);
       const id = params.get('id');
-      currentSearchQuery = (params.get('search') || '').trim();
-      currentCategoryFilter = params.get('category') || null;
+      const currentSearchQuery = (params.get('search') || '').trim();
+      let currentCategoryFilter = params.get('category') || null;
 
       try {
-        cachedWasteItems = await EcoAPI.getWaste().catch(() => []);
-
-        if (id) {
-          const item = cachedWasteItems.find(i => String(i.id) === String(id)) || await EcoAPI.getWasteItem(id).catch(() => null);
-          if (item) {
-            const points = await EcoAPI.getPoints({ waste_id: item.id }).catch(() => []);
-            renderWasteDetail(item, points);
+        if (id !== null) {
+          if (!/^\d+$/.test(id)) {
+            showMissingItem();
             return;
           }
+          const item = await EcoAPI.getWasteItem(id);
+          const points = await EcoAPI.getPoints({ waste_id: item.id }).catch(() => null);
+          renderWasteDetail(item, points);
+          return;
         }
 
-        renderCatalog();
-
+        const wasteItems = await EcoAPI.getWaste({ search: currentSearchQuery });
+        if (currentCategoryFilter) {
+          const selected = currentCategoryFilter.toLowerCase();
+          currentCategoryFilter = wasteItems.find(item =>
+            item.category.toLowerCase() === selected)?.category || currentCategoryFilter;
+        }
+        renderCategoriesCatalog(wasteItems, currentCategoryFilter, currentSearchQuery);
       } catch (error) {
+        if (id !== null && error.status === 404) {
+          showMissingItem();
+          return;
+        }
         console.error('Ошибка загрузки данных из БД:', error);
-        renderCatalog();
+        contentContainer.innerHTML = '<p role="alert">Не удалось загрузить данные.</p><button class="btn btn--outline">Повторить попытку</button>';
+        contentContainer.querySelector('button').addEventListener('click', initWastePage);
       }
     }
 

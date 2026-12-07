@@ -2,6 +2,7 @@ import json
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from waste.models import WasteItem
 
@@ -9,6 +10,7 @@ from waste.models import WasteItem
 class Command(BaseCommand):
     help = "Импортирует отходы из data/waste.json"
 
+    @transaction.atomic
     def handle(self, *args, **options):
         file_path = settings.BASE_DIR / "data" / "waste.json"
 
