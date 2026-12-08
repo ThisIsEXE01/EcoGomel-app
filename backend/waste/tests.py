@@ -2,7 +2,7 @@ from decimal import Decimal
 import json
 
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from .models import DropoffPoint, PointSuggestion, WasteItem
 
 
@@ -239,6 +239,29 @@ class PointSuggestionEndpointTests(TestCase):
             content_type="application/json",
             **headers,
         )
+
+    def test_anonymous_submission_with_csrf_check_enforced(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+
+        forbidden = csrf_client.post(
+            self.url,
+            data=json.dumps(self.valid_payload, ensure_ascii=False),
+            content_type="application/json",
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+        csrf_response = csrf_client.get("/api/csrf/")
+        self.assertEqual(csrf_response.status_code, 200)
+        token = csrf_response.json()["csrfToken"]
+
+        created = csrf_client.post(
+            self.url,
+            data=json.dumps(self.valid_payload, ensure_ascii=False),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["status"], PointSuggestion.Status.PENDING)
 
     def test_create_suggestion_success(self):
         response = self._post_json(self.valid_payload)

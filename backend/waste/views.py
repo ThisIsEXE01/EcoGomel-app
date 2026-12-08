@@ -7,13 +7,22 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db.models import Q
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET, require_POST
 import pymorphy3
 
 from .models import DropoffPoint, PointSuggestion, WasteItem, normalize_address
 
 morph = pymorphy3.MorphAnalyzer()
+
+
+@require_GET
+@ensure_csrf_cookie
+def csrf_token_view(request):
+    """GET /api/csrf/ — выдаёт CSRF-cookie и токен для отправки формы."""
+    return JsonResponse({"csrfToken": get_token(request)})
 
 
 def get_word_lemmas(text: str) -> list[set[str]]:
