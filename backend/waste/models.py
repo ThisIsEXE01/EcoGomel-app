@@ -1,4 +1,11 @@
+import re
 from django.db import models
+
+
+def normalize_address(address: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (address or "").strip())
+    return cleaned.lower()
+
 
 # класс для отходов
 class WasteItem(models.Model):
@@ -40,7 +47,7 @@ class WasteItem(models.Model):
         return self.name
 
 
-#класс для пунктов приёма отходов
+# класс для пунктов приёма отходов
 class DropoffPoint(models.Model):
     name = models.CharField(max_length=300)
     address = models.CharField(max_length=300)
@@ -67,3 +74,58 @@ class DropoffPoint(models.Model):
     def __str__(self):
         return self.name
 
+
+# класс для предложенных новых точек приёма
+class PointSuggestion(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "На модерации"
+        APPROVED = "approved", "Одобрено"
+        REJECTED = "rejected", "Отклонено"
+
+    name = models.CharField(max_length=300)
+    address = models.CharField(max_length=300)
+    normalized_address = models.CharField(max_length=300, db_index=True, blank=True, default="")
+
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True
+    )
+
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True
+    )
+
+    working_hours = models.CharField(max_length=300, blank=True)
+    description = models.TextField(default="", blank=True)
+
+    accepted_types = models.ManyToManyField(
+        WasteItem,
+        blank=True,
+        related_name="point_suggestions"
+    )
+
+    contact_email = models.EmailField(blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING
+    )
+
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        self.normalized_address = normalize_address(self.address)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.name} ({self.get_status_display()})"
