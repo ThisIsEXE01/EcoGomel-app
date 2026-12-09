@@ -417,7 +417,7 @@
       }
       
       #points-list.open {
-        max-height: 60vh; /* Ограничение высоты, чтобы карта была видна снизу */
+        max-height: var(--list-max-height, 60vh); /* доступная высота под фильтрами */
         opacity: 1;
         overflow-y: auto;
         padding: 8px 0;
@@ -603,7 +603,11 @@
     let isDataLoaded = false;
 
     const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([52.4345, 30.9754], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', { maxZoom: 19, subdomains: 'abc' }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      subdomains: 'abc',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
     L.control.attribution({ position: 'bottomright', prefix: '' }).addAttribution('🌿 EcoGomel').addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
@@ -649,7 +653,9 @@
 
     async function deletePointFromAPI(id) {
       try {
-        await fetch(`${API_POINTS_URL}${id}/`, { method: 'DELETE' });
+        const response = await fetch(`${API_POINTS_URL}${id}/`, { method: 'DELETE' });
+        if (!response.ok) throw new Error('Ошибка сервера');
+
         points = points.filter(p => p.id !== id);
         if (markerMap[id]) { map.removeLayer(markerMap[id]); delete markerMap[id]; }
         renderList(); syncMarkers();
@@ -690,8 +696,21 @@
       else toggleListBtn.textContent = visibleCount ? `Показать список (${visibleCount})` : 'Ничего не найдено';
     }
 
+    // Ограничение высоты списка по фактически доступному месту под фильтрами
+    function updateListMaxHeight() {
+      if (!isMobile()) {
+        listEl.style.removeProperty('--list-max-height');
+        return;
+      }
+      const top = document.querySelector('.sidebar-top');
+      if (!top) return;
+      const available = window.innerHeight - top.getBoundingClientRect().bottom;
+      listEl.style.setProperty('--list-max-height', Math.max(0, available) + 'px');
+    }
+
     function openListOnMobile() {
       if (!isMobile() || listEl.classList.contains('open')) return;
+      updateListMaxHeight();
       listEl.classList.add('open');
       updateToggleText();
     }
@@ -717,7 +736,10 @@
         if (popup) popup.options.autoPanPaddingTopLeft = L.point(10, inset + 10);
       });
     }
-    window.addEventListener('resize', updatePopupPadding);
+    window.addEventListener('resize', () => {
+      updatePopupPadding();
+      updateListMaxHeight();
+    });
 
     // На сколько px опустить маркер ниже центра карты (~200px, но с учётом экрана и панели)
     function getMarkerOffsetY() {
@@ -741,7 +763,7 @@
         return matchType && matchText && matchDistance;
       });
 
-      if (userLatLng) filtered.sort((a, b) => (a._distance || Infinity) - (b._distance || Infinity));
+      if (userLatLng) filtered.sort((a, b) => (a._distance ?? Infinity) - (b._distance ?? Infinity));
       else filtered.sort((a, b) => a.name.localeCompare(b.name));
 
       visibleCount = filtered.length;
@@ -904,7 +926,7 @@
     filtersContainer.addEventListener('scroll', updateFilterShadows);
     window.addEventListener('resize', updateFilterShadows);
     setTimeout(updateFilterShadows, 200);
-    window.addEventListener('load', () => { updateFilterShadows(); updatePopupPadding(); });
+    window.addEventListener('load', () => { updateFilterShadows(); updatePopupPadding(); updateListMaxHeight(); });
 
     const geoBtn = document.getElementById('geoBtn');
     const nearestBtn = document.getElementById('nearestBtn');
@@ -958,13 +980,26 @@
       const navMenu = document.getElementById('nav-menu');
       if (!burgerBtn || !navMenu) return;
 
+      const mqMobile = window.matchMedia('(max-width: 768px)');
+
+      // Скрытое мобильное меню недоступно для Tab
+      const syncNavInert = () => {
+        const shouldInert = mqMobile.matches && !navMenu.classList.contains('is-open');
+        if (shouldInert) navMenu.setAttribute('inert', '');
+        else navMenu.removeAttribute('inert');
+      };
+
       const setOpen = (open) => {
         burgerBtn.classList.toggle('is-active', open);
         navMenu.classList.toggle('is-open', open);
         burgerBtn.setAttribute('aria-expanded', String(open));
         burgerBtn.setAttribute('aria-label', open ? 'Закрыть меню' : 'Открыть меню');
         document.body.classList.toggle('menu-open', open);
+        syncNavInert();
       };
+
+      syncNavInert();
+      mqMobile.addEventListener('change', syncNavInert);
 
       burgerBtn.addEventListener('click', () => {
         setOpen(!navMenu.classList.contains('is-open'));
