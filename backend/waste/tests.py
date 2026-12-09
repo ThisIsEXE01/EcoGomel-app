@@ -1,9 +1,9 @@
 from decimal import Decimal
 import json
 
-from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
-from .models import DropoffPoint, PointSuggestion, WasteItem
+from django.utils import timezone
+from .models import DropoffPoint, PointSuggestion, PointSuggestionRateLimit, WasteItem
 
 
 class PointsApiTests(TestCase):
@@ -205,7 +205,6 @@ class WasteSearchMorphologyTests(TestCase):
 class PointSuggestionEndpointTests(TestCase):
 
     def setUp(self):
-        cache.clear()
         self.url = "/api/points/suggest/"
         self.plastic = WasteItem.objects.create(
             name="ПЭТ-бутылки",
@@ -295,7 +294,7 @@ class PointSuggestionEndpointTests(TestCase):
     def test_invalid_coordinates_including_nan_and_infinity(self):
         invalid_lats = [95, -95, "abc", "NaN", "Infinity", "-Infinity", True]
         for bad_lat in invalid_lats:
-            cache.clear()
+            PointSuggestionRateLimit.objects.all().delete()
             payload = {**self.valid_payload, "latitude": bad_lat}
             response = self._post_json(payload)
             self.assertEqual(
@@ -307,7 +306,7 @@ class PointSuggestionEndpointTests(TestCase):
 
     def test_invalid_accepted_types(self):
         for bad_types in ["not-a-list", [0], [-1], [999999], [True]]:
-            cache.clear()
+            PointSuggestionRateLimit.objects.all().delete()
             payload = {**self.valid_payload, "accepted_types": bad_types}
             response = self._post_json(payload)
             self.assertEqual(
@@ -342,6 +341,11 @@ class PointSuggestionEndpointTests(TestCase):
 
         sixth = self._post_json(self.valid_payload, remote_addr="10.0.0.10")
         self.assertEqual(sixth.status_code, 429)
+
+        PointSuggestionRateLimit.objects.update(expires_at=timezone.now())
+        after_expiry = self._post_json(self.valid_payload, remote_addr="10.0.0.10")
+        self.assertEqual(after_expiry.status_code, 201)
+        self.assertEqual(PointSuggestionRateLimit.objects.get().count, 1)
 
     @override_settings(TRUSTED_PROXIES={"127.0.0.1"})
     def test_trusted_proxy_uses_xff_and_untrusted_ignores_it(self):

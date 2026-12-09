@@ -129,3 +129,9 @@ class PointSuggestion(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.get_status_display()})"
+
+
+class PointSuggestionRateLimit(models.Model):
+    ip_key = models.CharField(max_length=64, primary_key=True)
+    count = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()

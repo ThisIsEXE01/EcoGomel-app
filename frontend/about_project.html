@@ -3,6 +3,10 @@
 
 <head>
   <meta charset="UTF-8">
+  <script>
+    const savedTheme = localStorage.getItem('theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ЭкоГомель — О проекте</title>
   <link rel="stylesheet" href="style.css">
@@ -11,21 +15,27 @@
 <body>
 
   <!-- ШАПКА / NAVIGATION -->
-  <!-- ШАПКА / NAVIGATION (для about_project.html) -->
   <header class="header">
     <div class="container header__container">
       <a href="index.html" class="logo">
         <span class="logo__icon">
-          <img src="logo.png" alt="Логотип">
+          <img src="logo.svg" alt="Логотип">
         </span>
         <span class="logo__text">ЭкоГомель</span>
       </a>
-      <nav class="nav">
+      
+      <button class="burger" id="burger-btn" aria-label="Открыть меню" aria-controls="nav-menu" aria-expanded="false">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+
+      <nav class="nav nav--collapsible" id="nav-menu">
         <a href="index.html" class="nav__link">Поиск</a>
         <a href="map.html" class="nav__link">Карта</a>
         <a href="about_project.html" class="nav__link active">О проекте</a>
         <button id="theme-toggle" class="theme-toggle" aria-label="Переключить тему">
-          <img src="moon.png" alt="Луна">
+          <img src="moon.svg" alt="Луна">
         </button>
       </nav>
     </div>
@@ -50,20 +60,26 @@
       <h2 class="section-title">Как это работает</h2>
       <div class="cards-grid">
         <div class="card card--step">
-          <div class="step-badge">1</div>
-          <h3 class="card__title">Найдите предмет</h3>
+          <div class="card__header-row">
+            <div class="step-badge">1</div>
+            <h3 class="card__title">Найдите предмет</h3>
+          </div>
           <p class="card__text">Просто введите название предмета в поисковой строке или выберите код маркировки для
             мгновенной справки.</p>
         </div>
         <div class="card card--step">
-          <div class="step-badge">2</div>
-          <h3 class="card__title">Узнайте правила</h3>
+          <div class="card__header-row">
+            <div class="step-badge">2</div>
+            <h3 class="card__title">Узнайте правила</h3>
+          </div>
           <p class="card__text">Получите детальную пошаговую инструкцию по правильной подготовке отхода к безопасной и
             эффективной сдаче.</p>
         </div>
         <div class="card card--step">
-          <div class="step-badge">3</div>
-          <h3 class="card__title">Сдайте на переработку</h3>
+          <div class="card__header-row">
+            <div class="step-badge">3</div>
+            <h3 class="card__title">Сдайте на переработку</h3>
+          </div>
           <p class="card__text">Определите наиболее удобный специализированный пункт сбора на нашей интерактивной карте
             города.</p>
         </div>
@@ -84,8 +100,8 @@
             обществе, помогая каждому горожанину сделать свой первый вклад в экологическую безопасность.
           </p>
         </div>
-        <div class="mission-image-wrapper">
-          <img src="images/eco-recycle-room.jpg" alt="Контейнеры для раздельного сбора отходов" class="mission-image">
+        <div class="mission-image-wrapper" style="background: transparent; border: none; box-shadow: none;">
+          <img src="eco_image.png" alt="Инфографика EcoCity: переработка, зелёная энергия и экотранспорт" class="mission-image" style="max-width: 85%; display: block; margin: 0 auto;">
         </div>
       </div>
     </section>
@@ -93,7 +109,7 @@
     <!-- СЕКЦИЯ: В ЦИФРАХ -->
     <section class="section container">
       <h2 class="section-title">В цифрах</h2>
-      <div class="cards-grid">
+      <div class="cards-grid cards-grid--stats">
         <div class="card card--stat">
           <span class="stat-number">1</span>
           <span class="stat-label">предметов в базе</span>
@@ -117,14 +133,13 @@
           Наш гид развивается благодаря сильному эко-сообществу. Это полностью открытый, некоммерческий проект, который
           ежедневно обновляется силами экологов, картографов и неравнодушных волонтёров.
         </p>
-        <button class="btn btn--primary">Стать волонтёром &rarr;</button>
+        <button id="open-volunteer-modal" class="btn btn--primary">Стать волонтёром &rarr;</button>
       </div>
     </section>
 
     <!-- СЕКЦИЯ: КОНТАКТЫ И ОБРАТНАЯ СВЯЗЬ -->
     <section class="section container">
       <div class="contacts-grid">
-        <!-- Левая колонка: Контакты -->
         <div class="contacts-info">
           <h2 class="section-title">Контакты</h2>
           <p class="contacts-desc">
@@ -137,10 +152,9 @@
           </div>
         </div>
 
-        <!-- Правая колонка: Форма обратной связи -->
         <div class="feedback-card">
           <h3 class="feedback-title">Обратная связь</h3>
-          <form class="feedback-form">
+          <form class="feedback-form" id="feedback-form">
             <div class="form-group">
               <label class="form-label">Имя</label>
               <input type="text" placeholder="Как к вам обращаться" class="form-input">
@@ -154,11 +168,48 @@
               <textarea placeholder="Ваше предложение или вопрос..." class="form-textarea" rows="4"></textarea>
             </div>
             <button type="submit" class="btn btn--primary btn--full">Отправить</button>
+            <p class="form-status" role="status" aria-live="polite" hidden></p>
           </form>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- МОДАЛЬНОЕ ОКНО: РЕГИСТРАЦИЯ ВОЛОНТЁРОВ -->
+  <div id="volunteer-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="volunteer-modal-title" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.6); z-index: 1000; justify-content: center; align-items: center; padding: 1rem;">
+    <div class="feedback-card" style="position: relative; width: 100%; max-width: 550px; max-height: 90vh; overflow-y: auto;">
+      <button id="close-volunteer-modal" aria-label="Закрыть" style="position: absolute; top: 1rem; right: 1rem; background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--text-main, inherit);">&times;</button>
+      <h2 id="volunteer-modal-title" class="section-title" style="margin-bottom: 0.5rem; text-align: center;">Стать волонтёром</h2>
+      <p class="contacts-desc" style="text-align: center; margin-bottom: 1.5rem;">
+        Заполните анкету, и мы свяжемся с вами для участия в экологических инициативах Гомеля.
+      </p>
+      <form class="feedback-form" id="volunteer-form">
+        <div class="form-group">
+          <label class="form-label">Ваше имя</label>
+          <input type="text" name="name" placeholder="Введите ваше имя" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Электронная почта</label>
+          <input type="email" name="email" placeholder="username@example.com" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Номер телефона</label>
+          <input type="tel" name="phone" placeholder="+375 (XX) XXX-XX-XX" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Направление помощи</label>
+          <select name="direction" class="form-input" style="width: 100%; cursor: pointer;" required>
+            <option value="" disabled selected>Выберите направление</option>
+            <option value="events">Участие в эко-акциях и уборках</option>
+            <option value="content">Создание контента и просвещение</option>
+            <option value="mapping">Модерация карты пунктов приема</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn--primary btn--full">Отправить заявку</button>
+        <p class="form-status" role="status" aria-live="polite" hidden></p>
+      </form>
+    </div>
+  </div>
 
   <!-- ПОДВАЛ / FOOTER -->
   <footer class="footer">
@@ -174,7 +225,91 @@
       </div>
     </div>
   </footer>
+
   <script src="theme.js"></script>
+
+  <script>
+    // Модалка волонтера
+    document.addEventListener('DOMContentLoaded', () => {
+      const modal = document.getElementById('volunteer-modal');
+      const openBtn = document.getElementById('open-volunteer-modal');
+      const closeBtn = document.getElementById('close-volunteer-modal');
+
+      const openModal = () => {
+        modal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+      };
+
+      const closeModal = () => {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+      };
+
+      if (openBtn && modal) openBtn.addEventListener('click', openModal);
+      if (closeBtn && modal) closeBtn.addEventListener('click', closeModal);
+
+      window.addEventListener('click', (event) => {
+        if (event.target === modal) closeModal();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && modal && modal.style.display !== 'none') {
+          closeModal();
+        }
+      });
+
+      // MVP: формы ещё не подключены к API — показываем статус вместо отправки.
+      document.querySelectorAll('.feedback-form').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const status = form.querySelector('.form-status');
+          if (!status) return;
+          status.textContent = form.id === 'volunteer-form'
+            ? 'Запись волонтёров появится в релизной версии. Следите за обновлениями.'
+            : 'Форма обратной связи появится в релизной версии.';
+          status.hidden = false;
+        });
+      });
+    });
+  </script>
+
+  <!-- СКРИПТ БУРГЕР-МЕНЮ -->
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const burgerBtn = document.getElementById('burger-btn');
+      const navMenu = document.getElementById('nav-menu');
+      if (!burgerBtn || !navMenu) return;
+
+      const setOpen = (open) => {
+        burgerBtn.classList.toggle('is-active', open);
+        navMenu.classList.toggle('is-open', open);
+        burgerBtn.setAttribute('aria-expanded', String(open));
+        burgerBtn.setAttribute('aria-label', open ? 'Закрыть меню' : 'Открыть меню');
+        document.body.classList.toggle('menu-open', open);
+      };
+
+      burgerBtn.addEventListener('click', () => {
+        setOpen(!navMenu.classList.contains('is-open'));
+      });
+
+      navMenu.querySelectorAll('.nav__link').forEach((link) => {
+        link.addEventListener('click', () => setOpen(false));
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && navMenu.classList.contains('is-open')) {
+          setOpen(false);
+          burgerBtn.focus();
+        }
+      });
+
+      document.addEventListener('click', (event) => {
+        if (!navMenu.classList.contains('is-open')) return;
+        if (navMenu.contains(event.target) || burgerBtn.contains(event.target)) return;
+        setOpen(false);
+      });
+    });
+  </script>
 </body>
 
 </html>
