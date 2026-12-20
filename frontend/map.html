@@ -672,7 +672,7 @@
         const types = p.accepted_types || [];
         const matchType = activeFilter === 'all' || types.some(t => t.toLowerCase().includes(activeFilter.toLowerCase()));
         const matchText = searchText === '' || p.name.toLowerCase().includes(searchText) || p.address.toLowerCase().includes(searchText);
-        const matchDistance = !filterByDistance || (p._distance && p._distance <= NEAREST_RADIUS);
+        const matchDistance = !filterByDistance || (Number.isFinite(p._distance) && p._distance <= NEAREST_RADIUS);
 
         const marker = markerMap[p.id];
         if (marker) {
@@ -759,7 +759,7 @@
         const types = p.accepted_types || [];
         const matchType = activeFilter === 'all' || types.some(t => t.toLowerCase().includes(activeFilter.toLowerCase()));
         const matchText = searchText === '' || p.name.toLowerCase().includes(searchText) || p.address.toLowerCase().includes(searchText);
-        const matchDistance = !filterByDistance || (p._distance && p._distance <= NEAREST_RADIUS);
+        const matchDistance = !filterByDistance || (Number.isFinite(p._distance) && p._distance <= NEAREST_RADIUS);
         return matchType && matchText && matchDistance;
       });
 
