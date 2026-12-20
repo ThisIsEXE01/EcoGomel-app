@@ -10,22 +10,43 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def env_bool(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-1%w4m5d@m=cnxsygu9r=y!anyn01!@+p3ki88i6f$eaq7ci@vz'
-
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env_bool("DJANGO_DEBUG", default=True)
 
-ALLOWED_HOSTS = []
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (
+    "django-insecure-1%w4m5d@m=cnxsygu9r=y!anyn01!@+p3ki88i6f$eaq7ci@vz"
+    if DEBUG
+    else ""
+)
+if not SECRET_KEY:
+    raise RuntimeError("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG=False")
+
+_allowed_hosts_raw = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in _allowed_hosts_raw.split(",")
+    if host.strip()
+]
+if DEBUG and not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 
 
 # Application definition
@@ -98,7 +119,6 @@ TEST_RUNNER = "waste.test_runner.CacheTableTestRunner"
 # Доверенные прокси для безопасного определения IP при наличии HTTP_X_FORWARDED_FOR.
 # Указывайте только IP обратных прокси (например, {"127.0.0.1"} или IP nginx/ingress),
 # никогда не добавляйте публичные IP клиентов — иначе X-Forwarded-For можно подделать.
-# Доверенные прокси для безопасного определения IP при наличии HTTP_X_FORWARDED_FOR
 TRUSTED_PROXIES = set()
 
 
@@ -137,6 +157,9 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = Path(
+    os.environ.get("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
+)
 
 
 # Email

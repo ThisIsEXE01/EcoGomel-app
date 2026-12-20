@@ -7,6 +7,7 @@ from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
+
 from .admin import PointSuggestionAdmin
 from .models import DropoffPoint, PointSuggestion, PointSuggestionRateLimit, WasteItem
 
@@ -353,7 +354,6 @@ class PointSuggestionEndpointTests(TestCase):
 
     @override_settings(TRUSTED_PROXIES={"127.0.0.1"})
     def test_trusted_proxy_uses_xff_and_untrusted_ignores_it(self):
-        # 1. Доверенный прокси (127.0.0.1): учитывает XFF, исчерпываем лимит для 198.51.100.25
         for i in range(5):
             payload = {
                 **self.valid_payload,
@@ -373,7 +373,6 @@ class PointSuggestionEndpointTests(TestCase):
         )
         self.assertEqual(limited.status_code, 429)
 
-        # 2. Недоверенный источник (203.0.113.50): XFF игнорируется, берётся REMOTE_ADDR
         untrusted_fresh = self._post_json(
             {**self.valid_payload, "address": "г. Гомель, ул. Ленина, 100"},
             remote_addr="203.0.113.50",
@@ -381,7 +380,6 @@ class PointSuggestionEndpointTests(TestCase):
         )
         self.assertEqual(untrusted_fresh.status_code, 201)
 
-        # 3. Исчерпываем лимит самого недоверенного REMOTE_ADDR (203.0.113.50)
         for i in range(4):
             resp = self._post_json(
                 {**self.valid_payload, "address": f"г. Гомель, ул. Ленина, {200 + i}"},
@@ -431,6 +429,9 @@ class PointSuggestionAdminTests(TestCase):
         self.request._messages = FallbackStorage(self.request)
         self.model_admin = PointSuggestionAdmin(PointSuggestion, AdminSite())
 
+    def test_status_is_readonly_in_admin(self):
+        self.assertIn("status", self.model_admin.readonly_fields)
+
     def test_mark_approved_creates_point_copies_types_and_is_idempotent(self):
         qs = PointSuggestion.objects.filter(pk=self.suggestion.pk)
 
@@ -457,3 +458,18 @@ class PointSuggestionAdminTests(TestCase):
         self.assertEqual(self.suggestion.status, PointSuggestion.Status.REJECTED)
         self.assertIsNone(self.suggestion.created_point)
         self.assertEqual(DropoffPoint.objects.count(), 0)
+
+    def test_mark_rejected_blocks_already_published_suggestion(self):
+        qs = PointSuggestion.objects.filter(pk=self.suggestion.pk)
+
+        self.model_admin.mark_approved(self.request, qs)
+        self.suggestion.refresh_from_db()
+        published_point_id = self.suggestion.created_point_id
+        self.assertIsNotNone(published_point_id)
+
+        self.model_admin.mark_rejected(self.request, qs)
+        self.suggestion.refresh_from_db()
+
+        self.assertEqual(self.suggestion.status, PointSuggestion.Status.APPROVED)
+        self.assertEqual(self.suggestion.created_point_id, published_point_id)
+        self.assertEqual(DropoffPoint.objects.count(), 1)
