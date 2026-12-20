@@ -2,18 +2,24 @@ from decimal import Decimal, InvalidOperation
 import json
 
 from django.conf import settings
-from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db.models import Q
+from django.db.models import Case, F, Q, Value, When
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 import pymorphy3
 
-from .models import DropoffPoint, PointSuggestion, WasteItem, normalize_address
+from .models import (
+    DropoffPoint,
+    PointSuggestion,
+    PointSuggestionRateLimit,
+    WasteItem,
+    normalize_address,
+)
 
 morph = pymorphy3.MorphAnalyzer()
 
@@ -210,19 +216,26 @@ def _get_client_ip(request) -> str:
 
 
 def _consume_rate_limit(ip: str, limit: int = 5, window_seconds: int = 600) -> bool:
-    """Атомарно увеличивает счётчик запросов и возвращает True, если лимит не превышен."""
-    rate_key = f'points_suggest_rate:{ip}'
-    added = cache.add(rate_key, 1, timeout=window_seconds)
-    if added:
-        return True
+    now = timezone.now()
+    expires_at = now + timezone.timedelta(seconds=window_seconds)
+    ip_key = salted_hmac('points-suggest-rate', ip, algorithm='sha256').hexdigest()
+    PointSuggestionRateLimit.objects.get_or_create(
+        pk=ip_key, defaults={'expires_at': expires_at},
+    )
 
-    try:
-        current = cache.incr(rate_key)
-    except (ValueError, NotImplementedError):
-        current = int(cache.get(rate_key, 0)) + 1
-        cache.set(rate_key, current, timeout=window_seconds)
-
-    return current <= limit
+    updated = PointSuggestionRateLimit.objects.filter(
+        Q(expires_at__lte=now) | Q(count__lt=limit), pk=ip_key,
+    ).update(
+        count=Case(
+            When(expires_at__lte=now, then=Value(1)),
+            default=F('count') + 1,
+        ),
+        expires_at=Case(
+            When(expires_at__lte=now, then=Value(expires_at)),
+            default=F('expires_at'),
+        ),
+    )
+    return updated == 1
 
 
 def _parse_coordinate(raw_value, field_name: str, min_val: int, max_val: int):
