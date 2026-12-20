@@ -6,10 +6,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase, override_settings
-from .admin import PointSuggestionAdmin
-from .models import DropoffPoint, PointSuggestion, WasteItem
-from django.test import Client, TestCase, override_settings
 from django.utils import timezone
+from .admin import PointSuggestionAdmin
 from .models import DropoffPoint, PointSuggestion, PointSuggestionRateLimit, WasteItem
 
 
@@ -213,6 +211,7 @@ class PointSuggestionEndpointTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        PointSuggestionRateLimit.objects.all().delete()
         self.url = "/api/points/suggest/"
         self.plastic = WasteItem.objects.create(
             name="ПЭТ-бутылки",
@@ -303,6 +302,7 @@ class PointSuggestionEndpointTests(TestCase):
         invalid_lats = [95, -95, "abc", "NaN", "Infinity", "-Infinity", True]
         for bad_lat in invalid_lats:
             cache.clear()
+            PointSuggestionRateLimit.objects.all().delete()
             payload = {**self.valid_payload, "latitude": bad_lat}
             response = self._post_json(payload)
             self.assertEqual(
@@ -315,6 +315,7 @@ class PointSuggestionEndpointTests(TestCase):
     def test_invalid_accepted_types(self):
         for bad_types in ["not-a-list", [0], [-1], [999999], [True]]:
             cache.clear()
+            PointSuggestionRateLimit.objects.all().delete()
             payload = {**self.valid_payload, "accepted_types": bad_types}
             response = self._post_json(payload)
             self.assertEqual(
