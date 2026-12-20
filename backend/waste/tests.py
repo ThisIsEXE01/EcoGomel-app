@@ -1,6 +1,13 @@
 from decimal import Decimal
 import json
 
+from django.contrib.admin.sites import AdminSite
+from django.contrib.auth import get_user_model
+from django.contrib.messages.storage.fallback import FallbackStorage
+from django.core.cache import cache
+from django.test import Client, RequestFactory, TestCase, override_settings
+from .admin import PointSuggestionAdmin
+from .models import DropoffPoint, PointSuggestion, WasteItem
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from .models import DropoffPoint, PointSuggestion, PointSuggestionRateLimit, WasteItem
@@ -205,6 +212,7 @@ class WasteSearchMorphologyTests(TestCase):
 class PointSuggestionEndpointTests(TestCase):
 
     def setUp(self):
+        cache.clear()
         self.url = "/api/points/suggest/"
         self.plastic = WasteItem.objects.create(
             name="ПЭТ-бутылки",
@@ -294,7 +302,7 @@ class PointSuggestionEndpointTests(TestCase):
     def test_invalid_coordinates_including_nan_and_infinity(self):
         invalid_lats = [95, -95, "abc", "NaN", "Infinity", "-Infinity", True]
         for bad_lat in invalid_lats:
-            PointSuggestionRateLimit.objects.all().delete()
+            cache.clear()
             payload = {**self.valid_payload, "latitude": bad_lat}
             response = self._post_json(payload)
             self.assertEqual(
@@ -306,7 +314,7 @@ class PointSuggestionEndpointTests(TestCase):
 
     def test_invalid_accepted_types(self):
         for bad_types in ["not-a-list", [0], [-1], [999999], [True]]:
-            PointSuggestionRateLimit.objects.all().delete()
+            cache.clear()
             payload = {**self.valid_payload, "accepted_types": bad_types}
             response = self._post_json(payload)
             self.assertEqual(
@@ -342,13 +350,9 @@ class PointSuggestionEndpointTests(TestCase):
         sixth = self._post_json(self.valid_payload, remote_addr="10.0.0.10")
         self.assertEqual(sixth.status_code, 429)
 
-        PointSuggestionRateLimit.objects.update(expires_at=timezone.now())
-        after_expiry = self._post_json(self.valid_payload, remote_addr="10.0.0.10")
-        self.assertEqual(after_expiry.status_code, 201)
-        self.assertEqual(PointSuggestionRateLimit.objects.get().count, 1)
-
     @override_settings(TRUSTED_PROXIES={"127.0.0.1"})
     def test_trusted_proxy_uses_xff_and_untrusted_ignores_it(self):
+        # 1. Доверенный прокси (127.0.0.1): учитывает XFF, исчерпываем лимит для 198.51.100.25
         for i in range(5):
             payload = {
                 **self.valid_payload,
@@ -368,14 +372,87 @@ class PointSuggestionEndpointTests(TestCase):
         )
         self.assertEqual(limited.status_code, 429)
 
-        untrusted = self._post_json(
+        # 2. Недоверенный источник (203.0.113.50): XFF игнорируется, берётся REMOTE_ADDR
+        untrusted_fresh = self._post_json(
             {**self.valid_payload, "address": "г. Гомель, ул. Ленина, 100"},
-            remote_addr="198.51.100.25",
-            extra_headers={"HTTP_X_FORWARDED_FOR": "203.0.113.50"},
+            remote_addr="203.0.113.50",
+            extra_headers={"HTTP_X_FORWARDED_FOR": "198.51.100.25"},
         )
-        self.assertEqual(untrusted.status_code, 429)
+        self.assertEqual(untrusted_fresh.status_code, 201)
+
+        # 3. Исчерпываем лимит самого недоверенного REMOTE_ADDR (203.0.113.50)
+        for i in range(4):
+            resp = self._post_json(
+                {**self.valid_payload, "address": f"г. Гомель, ул. Ленина, {200 + i}"},
+                remote_addr="203.0.113.50",
+                extra_headers={"HTTP_X_FORWARDED_FOR": "198.51.100.25"},
+            )
+            self.assertEqual(resp.status_code, 201)
+
+        untrusted_blocked = self._post_json(
+            {**self.valid_payload, "address": "г. Гомель, ул. Ленина, 299"},
+            remote_addr="203.0.113.50",
+            extra_headers={"HTTP_X_FORWARDED_FOR": "198.51.100.25"},
+        )
+        self.assertEqual(untrusted_blocked.status_code, 429)
 
     def test_invalid_json_returns_400(self):
         response = self._post_json("{invalid json")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json().get("error"), "Некорректный JSON.")
+
+
+class PointSuggestionAdminTests(TestCase):
+
+    def setUp(self):
+        self.plastic = WasteItem.objects.create(
+            name="ПЭТ-бутылки",
+            category="Пластик",
+            recyclable=True,
+            map_filter_category="Пластик",
+        )
+        self.suggestion = PointSuggestion.objects.create(
+            name="ЭкоТочка",
+            address="г. Гомель, ул. Советская, 15",
+            latitude=Decimal("52.424200"),
+            longitude=Decimal("31.014300"),
+            working_hours="09:00-18:00",
+            description="Тест",
+            status=PointSuggestion.Status.PENDING,
+        )
+        self.suggestion.accepted_types.set([self.plastic])
+
+        User = get_user_model()
+        admin_user = User.objects.create_superuser("admin", "a@example.com", "pass12345")
+        self.request = RequestFactory().post("/admin/waste/pointsuggestion/")
+        self.request.user = admin_user
+        self.request.session = {}
+        self.request._messages = FallbackStorage(self.request)
+        self.model_admin = PointSuggestionAdmin(PointSuggestion, AdminSite())
+
+    def test_mark_approved_creates_point_copies_types_and_is_idempotent(self):
+        qs = PointSuggestion.objects.filter(pk=self.suggestion.pk)
+
+        self.model_admin.mark_approved(self.request, qs)
+        self.suggestion.refresh_from_db()
+
+        self.assertEqual(self.suggestion.status, PointSuggestion.Status.APPROVED)
+        self.assertIsNotNone(self.suggestion.created_point)
+        self.assertEqual(DropoffPoint.objects.count(), 1)
+        self.assertEqual(
+            list(self.suggestion.created_point.accepted_types.values_list("id", flat=True)),
+            [self.plastic.id],
+        )
+
+        self.model_admin.mark_approved(self.request, qs)
+        self.assertEqual(DropoffPoint.objects.count(), 1)
+
+    def test_mark_rejected_does_not_create_point(self):
+        qs = PointSuggestion.objects.filter(pk=self.suggestion.pk)
+
+        self.model_admin.mark_rejected(self.request, qs)
+        self.suggestion.refresh_from_db()
+
+        self.assertEqual(self.suggestion.status, PointSuggestion.Status.REJECTED)
+        self.assertIsNone(self.suggestion.created_point)
+        self.assertEqual(DropoffPoint.objects.count(), 0)

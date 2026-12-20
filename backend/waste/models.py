@@ -118,6 +118,13 @@ class PointSuggestion(models.Model):
     )
 
     ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_point = models.OneToOneField(
+        DropoffPoint,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="source_suggestion",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
