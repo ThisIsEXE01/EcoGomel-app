@@ -278,6 +278,13 @@
     #addModeBtn.active { background-color: #d97706; }
     #clearAllBtn { background-color: #dc2626; color: #fff; }
     #clearAllBtn:hover { opacity: 0.9; }
+    #geoStatus:not(:empty) {
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      line-height: 1.4;
+      border-bottom: 1px solid var(--border-color);
+    }
+
     #geoBtn { background-color: #2563eb; color: #fff; }
     #geoBtn:hover { background-color: #1d4ed8; }
     #geoBtn.loading { opacity: 0.6; }
@@ -521,6 +528,7 @@
           <button id="addModeBtn" data-admin-only>➕ Добавить</button>
           <button id="clearAllBtn" data-admin-only>🗑 Удалить все</button>
         </div>
+        <div id="geoStatus" role="status" aria-atomic="true"></div>
 
         <button id="toggleListBtn">Показать список</button>
       </div>
@@ -741,6 +749,13 @@
       updateListMaxHeight();
     });
 
+    const sidebarTop = document.querySelector('.sidebar-top');
+    const sidebarObserver = new ResizeObserver(() => {
+      updatePopupPadding();
+      updateListMaxHeight();
+    });
+    sidebarObserver.observe(sidebarTop);
+
     // На сколько px опустить маркер ниже центра карты (~200px, но с учётом экрана и панели)
     function getMarkerOffsetY() {
       const mapH = map.getSize().y;
@@ -930,9 +945,37 @@
 
     const geoBtn = document.getElementById('geoBtn');
     const nearestBtn = document.getElementById('nearestBtn');
+    const geoStatus = document.getElementById('geoStatus');
+
+    map.on('locationerror', ({ code }) => {
+      map.stopLocate();
+      if (userLatLng) {
+        userLatLng = null;
+        userMarker.remove();
+        userCircle.remove();
+        userMarker = userCircle = null;
+        points.forEach(p => {
+          delete p._distance;
+          markerMap[p.id]?.setPopupContent(buildPopup(p));
+        });
+        if (!filterByDistance) renderList();
+      }
+      if (code === 1) {
+        geoStatus.textContent = 'Доступ к геолокации закрыт. Разрешите его в настройках сайта и попробуйте снова.';
+      } else if (code === 3) {
+        geoStatus.textContent = 'Время ожидания истекло. Попробуйте определить местоположение ещё раз.';
+      } else {
+        geoStatus.textContent = 'Не удалось определить местоположение. Проверьте настройки геолокации и повторите попытку.';
+      }
+    });
+
+    map.on('locationfound', () => {
+      geoStatus.textContent = '';
+    });
 
     function requestLocation() {
       if (isLocating || userLatLng) return; 
+      geoStatus.textContent = '';
       isLocating = true;
       geoBtn.classList.add('loading');
       geoBtn.textContent = '⏳ Ищу...';
