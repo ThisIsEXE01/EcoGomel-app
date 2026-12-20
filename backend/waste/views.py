@@ -8,8 +8,8 @@ morph = pymorphy3.MorphAnalyzer()
 
 
 def get_word_lemmas(text: str) -> list[set[str]]:
-  """Разбивает текст на слова и возвращает варианты (исходное, лемму и их капитализированные версии для обхода ограничений SQLite с кириллицей)."""
-  words = text.strip().split()
+  """Разбивает запрос на слова и собирает варианты для каждого слова."""
+  words = dict.fromkeys(text.casefold().split())
   term_groups = []
 
   for word in words:
@@ -32,9 +32,21 @@ def get_word_lemmas(text: str) -> list[set[str]]:
             variants.add(fw)
             variants.add(fw.capitalize())
 
-    term_groups.append(variants)
+    terms = {term.casefold() for term in variants if len(term) >= 2}
+    if terms:
+      term_groups.append(terms)
 
   return term_groups
+
+
+def matches_search(item, groups):
+  keywords = item.keywords if isinstance(item.keywords, list) else []
+  fields = [item.name, item.category, item.code or '', *keywords]
+  values = [value.casefold() for value in fields if isinstance(value, str)]
+  return all(
+      any(term in value for term in variants for value in values)
+      for variants in groups
+  )
 
 
 def waste_to_dict(item):
@@ -61,48 +73,33 @@ def waste_list(request):
   Получение списка отходов с морфологическим поиском и фильтрацией.
   """
   if request.method != 'GET':
-    return JsonResponse({'error': 'Method not allowed'}, status=405)
+    return JsonResponse({'error': 'Method not allowed'}, status=405, headers={'Allow': 'GET'})
 
-  queryset = WasteItem.objects.all()
+  filters = Q()
 
-  # 1. Общий поиск с морфологией: AND между разными словами, OR внутри вариантов слова
-  search_query = request.GET.get('search', '').strip()
-  if search_query:
-    word_groups = get_word_lemmas(search_query)
-
-    for variants in word_groups:
-      word_query = Q()
-      for term in variants:
-        if len(term) >= 2:
-          word_query |= (
-              Q(name__icontains=term)
-              | Q(category__icontains=term)
-              | Q(keywords__icontains=term)
-              | Q(code__icontains=term)
-          )
-      if word_query:
-        queryset = queryset.filter(word_query)
-
-    queryset = queryset.distinct()
-
-  # 2. Фильтрация по конкретному коду
   code_query = request.GET.get('code', '').strip()
   if code_query:
-    queryset = queryset.filter(code__icontains=code_query)
+    filters &= Q(code__icontains=code_query)
 
-  # 3. Фильтрация по категории
-  category = request.GET.get('category', '').strip()
-  if category:
-    queryset = queryset.filter(category__iexact=category)
-
-  # 4. Фильтрация по перерабатываемости
   recyclable = request.GET.get('recyclable', '').strip()
   if recyclable.lower() in ['true', '1']:
-    queryset = queryset.filter(recyclable=True)
+    filters &= Q(recyclable=True)
   elif recyclable.lower() in ['false', '0']:
-    queryset = queryset.filter(recyclable=False)
+    filters &= Q(recyclable=False)
 
-  data = [waste_to_dict(item) for item in queryset]
+  # SQLite не учитывает регистр кириллицы в LIKE, а JSON хранит ключевые
+  # слова с Unicode-экранированием. Сравниваем уже декодированные значения.
+  category = request.GET.get('category', '').strip().casefold()
+  search_query = request.GET.get('search', '').strip()
+  groups = get_word_lemmas(search_query)
+  if search_query and not groups and not any(char.isalnum() for char in search_query):
+    return JsonResponse([], safe=False)
+  queryset = WasteItem.objects.filter(filters)
+  data = [
+      waste_to_dict(item) for item in queryset.iterator()
+      if (not category or item.category.casefold() == category)
+      and (not groups or matches_search(item, groups))
+  ]
   return JsonResponse(
       data, safe=False, json_dumps_params={'ensure_ascii': False}
   )
@@ -114,7 +111,7 @@ def waste_detail(request, pk):
   Получение одного отхода по ID.
   """
   if request.method != 'GET':
-    return JsonResponse({'error': 'Method not allowed'}, status=405)
+    return JsonResponse({'error': 'Method not allowed'}, status=405, headers={'Allow': 'GET'})
 
   try:
     item = WasteItem.objects.get(pk=pk)
@@ -153,7 +150,7 @@ def points_list(request):
   Список пунктов приёма для карты.
   """
   if request.method != 'GET':
-    return JsonResponse({'error': 'Method not allowed'}, status=405)
+    return JsonResponse({'error': 'Method not allowed'}, status=405, headers={'Allow': 'GET'})
 
   queryset = DropoffPoint.objects.prefetch_related('accepted_types').order_by(
       'id'
