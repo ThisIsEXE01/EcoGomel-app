@@ -125,6 +125,12 @@
       margin-bottom: 50px;
     }
 
+    .category-blocks-grid__empty {
+      grid-column: 1 / -1;
+      overflow-wrap: anywhere;
+      color: var(--text-muted);
+    }
+
     @media (max-width: 992px) {
       .category-blocks-grid {
         grid-template-columns: repeat(2, 1fr);
@@ -393,7 +399,7 @@
         </div>
 
         <div class="category-blocks-grid">
-          ${categoryCardsHtml || `<p style="color:var(--text-muted);">${emptyMessage}</p>`}
+          ${categoryCardsHtml || `<p class="category-blocks-grid__empty">${emptyMessage}</p>`}
         </div>
       `;
 
@@ -409,15 +415,19 @@
     function renderWasteDetail(item, points) {
       document.title = `${item.name} — ЭкоГомель`;
 
+      const nonRecyclable = item.recyclable === false;
       const badges = [
-        item.recyclable !== false ? '<span class="badge badge--success">✔ перерабатывается</span>' : '<span class="badge badge--warning">✖ не перерабатывается</span>'
+        nonRecyclable ? '<span class="badge badge--warning">✖ не перерабатывается</span>' : '<span class="badge badge--success">✔ перерабатывается</span>'
       ];
       if (item.hazard_class) badges.push(`<span class="badge badge--warning">${escapeHtml(item.hazard_class)}</span>`);
 
       const stepsHtml = (Array.isArray(item.preparation_steps) && item.preparation_steps.length > 0)
         ? item.preparation_steps.map((step, idx) => `<li><span class="step-num">${idx + 1}</span> ${escapeHtml(step)}</li>`).join('')
-        : '<li>Инструкция по подготовке пока не добавлена.</li>';
+        : '<li>Инструкция пока не добавлена.</li>';
 
+      const noPoints = nonRecyclable
+        ? 'Этот отход не перерабатывается. Пунктов приёма для него в каталоге нет.'
+        : 'Пункты приёма пока не указаны.';
       const pointsHtml = (points && points.length > 0)
         ? points.map(p => `
             <div class="point-card">
@@ -426,7 +436,7 @@
               <div class="point-card__footer"><span>${escapeHtml(p.working_hours)}</span></div>
             </div>
           `).join('')
-        : (points ? '<p class="card__count">Пункты приёма пока не указаны.</p>'
+        : (points ? `<p class="card__count">${noPoints}</p>`
                   : '<p role="alert">Не удалось загрузить пункты приёма.</p>');
 
       contentContainer.innerHTML = `
@@ -443,12 +453,12 @@
         </section>
 
         <section class="info-card" style="margin-top: 20px;">
-          <h3>Как подготовить к сдаче</h3>
+          <h3>${nonRecyclable ? 'Как утилизировать' : 'Как подготовить к сдаче'}</h3>
           <ul class="steps-list">${stepsHtml}</ul>
         </section>
 
         <section class="info-card" style="margin-top: 20px;">
-          <h3>Что происходит при переработке?</h3>
+          <h3>${nonRecyclable ? 'Что происходит с отходом?' : 'Что происходит при переработке?'}</h3>
           <p class="info-card__desc">${escapeHtml(item.what_happens_next) || 'Информация пока не добавлена.'}</p>
         </section>
 
