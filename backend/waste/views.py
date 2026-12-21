@@ -1,26 +1,28 @@
-﻿from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-import hashlib
 import json
-import math
-import re
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, F, Q, Value, When
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET
 import pymorphy3
 
-from .models import DropoffPoint, PointSuggestion, PointSuggestionRateLimit, WasteItem
+from .models import (
+    DropoffPoint,
+    PointSuggestion,
+    PointSuggestionRateLimit,
+    WasteItem,
+    normalize_address,
+)
 
 morph = pymorphy3.MorphAnalyzer()
-
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-RATE_LIMIT_MAX_REQUESTS = 5
-RATE_LIMIT_WINDOW_SECONDS = 600
 
 
 def get_word_lemmas(text: str) -> list[set[str]]:
@@ -225,84 +227,146 @@ def csrf_token_view(request):
 
 def _get_client_ip(request) -> str:
     remote_addr = (request.META.get('REMOTE_ADDR') or '').strip()
-    trusted_proxies = set(getattr(settings, 'TRUSTED_PROXIES', set()) or set())
+    trusted_proxies = set(getattr(settings, 'TRUSTED_PROXIES', ()) or ())
 
     if remote_addr and remote_addr in trusted_proxies:
-        xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-        if xff:
-            parts = [part.strip() for part in xff.split(',') if part.strip()]
-            for candidate in reversed(parts):
-                if candidate not in trusted_proxies:
-                    return candidate
-            if parts:
-                return parts[0]
+        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        if forwarded_for:
+            candidate_ip = forwarded_for.split(',')[0].strip()
+            if candidate_ip:
+                return candidate_ip
 
-    return remote_addr or 'unknown'
+    return remote_addr or '0.0.0.0'
 
 
-def _rate_limit_ip_key(client_ip: str) -> str:
-    """Формирует ключ для PointSuggestionRateLimit.ip_key с учётом ограничений длины поля."""
-    if hasattr(PointSuggestionRateLimit, 'build_ip_key'):
-        return PointSuggestionRateLimit.build_ip_key(client_ip)
-    digest = hashlib.sha256(f"{settings.SECRET_KEY}:{client_ip}".encode('utf-8')).hexdigest()
-    return digest
-
-
-def _check_and_increment_rate_limit(client_ip: str) -> bool:
-    """Возвращает True, если лимит не превышен; False — если нужно вернуть 429."""
+def _consume_rate_limit(ip: str, limit: int = 5, window_seconds: int = 600) -> bool:
     now = timezone.now()
-    expires_at = now + timezone.timedelta(seconds=RATE_LIMIT_WINDOW_SECONDS)
-    ip_key = _rate_limit_ip_key(client_ip)
+    expires_at = now + timezone.timedelta(seconds=window_seconds)
+    ip_key = salted_hmac('points-suggest-rate', ip, algorithm='sha256').hexdigest()
+    PointSuggestionRateLimit.objects.get_or_create(
+        pk=ip_key,
+        defaults={'expires_at': expires_at},
+    )
 
-    with transaction.atomic():
-        record = (
-            PointSuggestionRateLimit.objects.select_for_update()
-            .filter(ip_key=ip_key)
-            .first()
+    updated = PointSuggestionRateLimit.objects.filter(
+        Q(expires_at__lte=now) | Q(count__lt=limit),
+        pk=ip_key,
+    ).update(
+        count=Case(
+            When(expires_at__lte=now, then=Value(1)),
+            default=F('count') + 1,
+        ),
+        expires_at=Case(
+            When(expires_at__lte=now, then=Value(expires_at)),
+            default=F('expires_at'),
+        ),
+    )
+    return updated == 1
+
+
+def _parse_coordinate(raw_value, field_name: str, min_val: float, max_val: float):
+    if raw_value is None or raw_value == '':
+        return None
+    if isinstance(raw_value, bool):
+        raise ValueError(f'{field_name} должно быть числом.')
+    try:
+        value = Decimal(str(raw_value).strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError(f'{field_name} должно быть числом.')
+    if not value.is_finite() or value < Decimal(str(min_val)) or value > Decimal(str(max_val)):
+        raise ValueError(f'{field_name} должно быть в диапазоне [{min_val}, {max_val}].')
+    return value
+
+
+def _validate_suggestion_payload(data: dict) -> tuple[dict, dict]:
+    errors = {}
+
+    honeypot = str(data.get('website', '') or '').strip()
+    if honeypot:
+        errors['spam'] = 'Обнаружен спам.'
+        return {}, errors
+
+    name = str(data.get('name', '') or '').strip()
+    address = str(data.get('address', '') or '').strip()
+    working_hours = str(data.get('working_hours', '') or '').strip()
+    description = str(data.get('description', '') or '').strip()
+    contact_email = str(data.get('contact_email', '') or '').strip()
+
+    if len(name) < 2:
+        errors['name'] = 'Название точки должно содержать минимум 2 символа.'
+    elif len(name) > 300:
+        errors['name'] = 'Название точки не должно превышать 300 символов.'
+
+    if len(address) < 5:
+        errors['address'] = 'Укажите более подробный адрес (минимум 5 символов).'
+    elif len(address) > 300:
+        errors['address'] = 'Адрес не должен превышать 300 символов.'
+
+    if len(working_hours) > 300:
+        errors['working_hours'] = 'Время работы не должно превышать 300 символов.'
+
+    if len(description) > 1000:
+        errors['description'] = 'Описание не должно превышать 1000 символов.'
+
+    if contact_email:
+        try:
+            validate_email(contact_email)
+        except ValidationError:
+            errors['contact_email'] = 'Некорректный формат email.'
+
+    lat = None
+    lon = None
+    try:
+        lat = _parse_coordinate(data.get('latitude'), 'latitude', -90, 90)
+    except ValueError as exc:
+        errors['latitude'] = str(exc)
+
+    try:
+        lon = _parse_coordinate(data.get('longitude'), 'longitude', -180, 180)
+    except ValueError as exc:
+        errors['longitude'] = str(exc)
+
+    if ('latitude' not in errors and 'longitude' not in errors) and ((lat is None) ^ (lon is None)):
+        errors['coordinates'] = (
+            'Укажите обе координаты (широту и долготу) или оставьте оба поля пустыми.'
         )
-        if record is None:
-            PointSuggestionRateLimit.objects.create(
-                ip_key=ip_key,
-                count=1,
-                expires_at=expires_at,
-            )
-            return True
 
-        if record.expires_at <= now:
-            record.count = 1
-            record.expires_at = expires_at
-            record.save(update_fields=['count', 'expires_at'])
-            return True
+    accepted_type_ids = []
+    raw_types = data.get('accepted_types')
+    if raw_types is not None:
+        if not isinstance(raw_types, list):
+            errors['accepted_types'] = 'Поле accepted_types должно быть списком ID.'
+        else:
+            for item_id in raw_types:
+                if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id <= 0:
+                    errors['accepted_types'] = (
+                        'Каждый элемент accepted_types должен быть положительным целым числом.'
+                    )
+                    break
+                accepted_type_ids.append(item_id)
 
-        if record.count >= RATE_LIMIT_MAX_REQUESTS:
-            return False
+            if 'accepted_types' not in errors and accepted_type_ids:
+                existing_ids = set(
+                    WasteItem.objects.filter(id__in=accepted_type_ids).values_list('id', flat=True)
+                )
+                missing_ids = [item_id for item_id in accepted_type_ids if item_id not in existing_ids]
+                if missing_ids:
+                    errors['accepted_types'] = f'Несуществующие ID видов отходов: {missing_ids}.'
 
-        record.count += 1
-        record.save(update_fields=['count'])
-        return True
+    if errors:
+        return {}, errors
 
-
-def _parse_coordinate(value, field_name: str, min_val: float, max_val: float):
-    if value is None or value == '':
-        return None, None
-    if isinstance(value, bool):
-        return None, f'{field_name} должно быть числом.'
-
-    try:
-        num = float(value)
-    except (TypeError, ValueError):
-        return None, f'{field_name} должно быть числом.'
-
-    if not math.isfinite(num) or num < min_val or num > max_val:
-        return None, f'{field_name} должно быть в диапазоне [{min_val}, {max_val}].'
-
-    try:
-        dec = Decimal(str(value).strip())
-    except InvalidOperation:
-        return None, f'{field_name} имеет некорректный формат.'
-
-    return dec, None
-
+    cleaned = {
+        'name': name,
+        'address': address,
+        'latitude': lat,
+        'longitude': lon,
+        'working_hours': working_hours,
+        'description': description,
+        'contact_email': contact_email,
+        'accepted_type_ids': accepted_type_ids,
+    }
+    return cleaned, {}
 
 @ensure_csrf_cookie
 def points_suggest(request):
@@ -315,80 +379,32 @@ def points_suggest(request):
         )
 
     client_ip = _get_client_ip(request)
-    if not _check_and_increment_rate_limit(client_ip):
+    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600):
         return JsonResponse(
             {'error': 'Слишком много запросов. Попробуйте позже.'},
             status=429,
             json_dumps_params={'ensure_ascii': False},
         )
 
-    try:
-        payload = json.loads(request.body.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return JsonResponse(
-            {'error': 'Некорректный JSON.'},
-            status=400,
-            json_dumps_params={'ensure_ascii': False},
-        )
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8') or '{}')
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return JsonResponse(
+                {'error': 'Некорректный JSON.'},
+                status=400,
+                json_dumps_params={'ensure_ascii': False},
+            )
+        if not isinstance(payload, dict):
+            return JsonResponse(
+                {'error': 'Ожидается JSON-объект.'},
+                status=400,
+                json_dumps_params={'ensure_ascii': False},
+            )
+    else:
+        payload = request.POST.dict()
 
-    if not isinstance(payload, dict):
-        return JsonResponse(
-            {'error': 'Некорректный JSON.'},
-            status=400,
-            json_dumps_params={'ensure_ascii': False},
-        )
-
-    if payload.get('website'):
-        return JsonResponse(
-            {'errors': {'website': ['Spam detected.']}},
-            status=400,
-            json_dumps_params={'ensure_ascii': False},
-        )
-
-    errors = {}
-
-    name = str(payload.get('name') or '').strip()
-    if len(name) < 2:
-        errors['name'] = ['Укажите название пункта (минимум 2 символа).']
-
-    address = str(payload.get('address') or '').strip()
-    if len(address) < 5:
-        errors['address'] = ['Укажите адрес пункта (минимум 5 символов).']
-
-    contact_email = str(payload.get('contact_email') or '').strip()
-    if contact_email and not EMAIL_RE.match(contact_email):
-        errors['contact_email'] = ['Некорректный email.']
-
-    latitude, lat_err = _parse_coordinate(payload.get('latitude'), 'latitude', -90.0, 90.0)
-    if lat_err:
-        errors['latitude'] = [lat_err]
-
-    longitude, lon_err = _parse_coordinate(payload.get('longitude'), 'longitude', -180.0, 180.0)
-    if lon_err:
-        errors['longitude'] = [lon_err]
-
-    accepted_types_raw = payload.get('accepted_types', [])
-    waste_items = []
-    if accepted_types_raw is not None:
-        if not isinstance(accepted_types_raw, list):
-            errors['accepted_types'] = ['accepted_types должен быть списком ID.']
-        else:
-            valid_ids = []
-            invalid_item = False
-            for raw_id in accepted_types_raw:
-                if isinstance(raw_id, bool) or not isinstance(raw_id, int) or raw_id <= 0:
-                    invalid_item = True
-                    break
-                valid_ids.append(raw_id)
-            if invalid_item:
-                errors['accepted_types'] = ['Некорректный ID вида отходов.']
-            elif valid_ids:
-                found_items = list(WasteItem.objects.filter(pk__in=valid_ids))
-                if len(found_items) != len(set(valid_ids)):
-                    errors['accepted_types'] = ['Один или несколько видов отходов не найдены.']
-                else:
-                    waste_items = found_items
-
+    cleaned_data, errors = _validate_suggestion_payload(payload)
     if errors:
         return JsonResponse(
             {'errors': errors},
@@ -396,39 +412,37 @@ def points_suggest(request):
             json_dumps_params={'ensure_ascii': False},
         )
 
-    normalized_address = ' '.join(address.casefold().split())
-    ten_minutes_ago = timezone.now() - timedelta(minutes=10)
-    if PointSuggestion.objects.filter(
-        normalized_address=normalized_address,
+    normalized_addr = normalize_address(cleaned_data['address'])
+    ten_minutes_ago = timezone.now() - timezone.timedelta(minutes=10)
+    is_duplicate = PointSuggestion.objects.filter(
         ip_address=client_ip,
+        normalized_address=normalized_addr,
         created_at__gte=ten_minutes_ago,
-    ).exists():
+    ).exists()
+    if is_duplicate:
         return JsonResponse(
-            {'error': 'Предложение с таким адресом уже существует.'},
+            {'error': 'Предложение с таким адресом уже отправлено недавно.'},
             status=409,
             json_dumps_params={'ensure_ascii': False},
         )
 
+    accepted_type_ids = cleaned_data.pop('accepted_type_ids')
     with transaction.atomic():
         suggestion = PointSuggestion.objects.create(
-            name=name,
-            address=address,
-            normalized_address=normalized_address,
-        ip_address=client_ip,
-        latitude=latitude,
-            longitude=longitude,
-            working_hours=str(payload.get('working_hours') or '').strip(),
-            description=str(payload.get('description') or '').strip(),
-            contact_email=contact_email,
+            **cleaned_data,
+            normalized_address=normalized_addr,
             status=PointSuggestion.Status.PENDING,
+            ip_address=client_ip,
         )
-        if waste_items:
-            suggestion.accepted_types.set(waste_items)
+        if accepted_type_ids:
+            suggestion.accepted_types.set(accepted_type_ids)
 
     return JsonResponse(
-        {'id': suggestion.id, 'status': suggestion.status},
+        {
+            'id': suggestion.id,
+            'status': suggestion.status,
+            'message': 'Предложение отправлено на модерацию.',
+        },
         status=201,
         json_dumps_params={'ensure_ascii': False},
     )
-
-
