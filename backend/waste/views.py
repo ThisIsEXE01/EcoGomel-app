@@ -1,3 +1,4 @@
+﻿from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
@@ -396,7 +397,11 @@ def points_suggest(request):
         )
 
     normalized_address = ' '.join(address.casefold().split())
-    if PointSuggestion.objects.filter(normalized_address=normalized_address).exists():
+    ten_minutes_ago = timezone.now() - timedelta(minutes=10)
+    if PointSuggestion.objects.filter(
+        normalized_address=normalized_address,
+        created_at__gte=ten_minutes_ago,
+    ).exists():
         return JsonResponse(
             {'error': 'Предложение с таким адресом уже существует.'},
             status=409,
