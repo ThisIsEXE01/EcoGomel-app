@@ -400,6 +400,7 @@ def points_suggest(request):
     ten_minutes_ago = timezone.now() - timedelta(minutes=10)
     if PointSuggestion.objects.filter(
         normalized_address=normalized_address,
+        ip_address=client_ip,
         created_at__gte=ten_minutes_ago,
     ).exists():
         return JsonResponse(
@@ -413,7 +414,8 @@ def points_suggest(request):
             name=name,
             address=address,
             normalized_address=normalized_address,
-            latitude=latitude,
+        ip_address=client_ip,
+        latitude=latitude,
             longitude=longitude,
             working_hours=str(payload.get('working_hours') or '').strip(),
             description=str(payload.get('description') or '').strip(),
@@ -428,3 +430,5 @@ def points_suggest(request):
         status=201,
         json_dumps_params={'ensure_ascii': False},
     )
+
+
