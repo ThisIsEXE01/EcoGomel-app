@@ -51,9 +51,21 @@ class PointSuggestionAdmin(admin.ModelAdmin):
     @admin.action(description="Одобрить и опубликовать выбранные предложения")
     def mark_approved(self, request, queryset):
         published_count = 0
+        missing_coords = []
+
         with transaction.atomic():
-            for suggestion in queryset.select_for_update().select_related("created_point"):
+            suggestions = list(
+                queryset.select_for_update().select_related("created_point")
+            )
+            for suggestion in suggestions:
                 if suggestion.created_point_id is None:
+                    if suggestion.latitude is None or suggestion.longitude is None:
+                        missing_coords.append(suggestion.pk)
+                        if suggestion.status != PointSuggestion.Status.PENDING:
+                            suggestion.status = PointSuggestion.Status.PENDING
+                            suggestion.save(update_fields=["status"])
+                        continue
+
                     point = DropoffPoint.objects.create(
                         name=suggestion.name,
                         address=suggestion.address,
@@ -65,14 +77,28 @@ class PointSuggestionAdmin(admin.ModelAdmin):
                     point.accepted_types.set(suggestion.accepted_types.all())
                     suggestion.created_point = point
                     published_count += 1
-                suggestion.status = PointSuggestion.Status.APPROVED
-                suggestion.save(update_fields=["status", "created_point"])
+
+                if suggestion.status != PointSuggestion.Status.APPROVED:
+                    suggestion.status = PointSuggestion.Status.APPROVED
+                    suggestion.save(update_fields=["status", "created_point"])
+                elif suggestion.created_point_id is not None:
+                    suggestion.save(update_fields=["created_point"])
 
         if published_count:
             self.message_user(
                 request,
                 f"Опубликовано точек: {published_count}.",
                 level=messages.SUCCESS,
+            )
+        if missing_coords:
+            ids = ", ".join(str(pk) for pk in missing_coords)
+            self.message_user(
+                request,
+                (
+                    "Нельзя опубликовать предложения без координат "
+                    f"(latitude/longitude): {ids}. Статус оставлен pending."
+                ),
+                level=messages.WARNING,
             )
 
     @admin.action(description="Отклонить выбранные предложения")

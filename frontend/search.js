@@ -19,12 +19,14 @@ document.addEventListener('DOMContentLoaded', () => {
   let abortController = null;
   let activeInput = null;
 
-  function debounce(func, delay = 200) {
-    let timeout;
-    return (...args) => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => func.apply(this, args), delay);
-    };
+  let timeout;
+
+  function closeDropdown() {
+    clearTimeout(timeout);
+    abortController?.abort();
+    activeInput = null;
+    currentFocus = -1;
+    dropdown.style.display = 'none';
   }
 
   function updateDropdownPosition(input) {
@@ -40,29 +42,16 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function fetchSuggestions(query, input) {
-    if (!query || query.length < 2) {
-      dropdown.style.display = 'none';
-      currentFocus = -1;
-      return;
-    }
-
-    if (abortController) {
-      abortController.abort();
-    }
     abortController = new AbortController();
-
+    const { signal } = abortController;
     activeInput = input;
     updateDropdownPosition(input);
     dropdown.innerHTML = '<div style="padding: 12px 16px; color: var(--text-muted); font-size: 0.85rem;">Поиск...</div>';
     dropdown.style.display = 'block';
 
     try {
-      const baseUrl = EcoAPI.BASE_URL;
-      const response = await fetch(`${baseUrl}/waste/?search=${encodeURIComponent(query)}`, {
-        signal: abortController.signal
-      });
-      const data = await response.json();
-      const list = Array.isArray(data) ? data : (data.results || []);
+      const list = await EcoAPI.getWaste({ search: query }, { signal });
+      if (signal.aborted || !input.isConnected) return;
 
       if (list.length === 0) {
         dropdown.innerHTML = '<div style="padding: 12px 16px; color: var(--text-muted); font-size: 0.85rem;">Ничего не найдено</div>';
@@ -86,8 +75,8 @@ document.addEventListener('DOMContentLoaded', () => {
           border-bottom: 1px solid var(--border-color);
           background-color: transparent;
         ">
-          <span>${item.name}</span>
-          <span style="font-size: 0.75rem; color: var(--text-muted); background: var(--bg-card-hover); padding: 2px 8px; border-radius: 4px;">${item.category}</span>
+          <span>${escapeHtml(item.name)}</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted); background: var(--bg-card-hover); padding: 2px 8px; border-radius: 4px;">${escapeHtml(item.category)}</span>
         </a>
       `).join('');
 
@@ -122,14 +111,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  const debouncedFetch = debounce((query, input) => {
-    fetchSuggestions(query, input);
-  }, 200);
-
-  document.addEventListener('input', (e) => {
-    if (e.target.matches('input[type="text"], input[type="search"], .search-bar__input, .catalog-search__input')) {
-      debouncedFetch(e.target.value.trim(), e.target);
+  const searchInputs = '.search-bar__input, .catalog-search__input';
+  document.addEventListener('input', (event) => {
+    const input = event.target;
+    if (!input.matches(searchInputs)) return;
+    closeDropdown();
+    const query = input.value.trim();
+    if (query.length >= 2) {
+      timeout = setTimeout(() => fetchSuggestions(query, input), 200);
     }
+  });
+
+  document.addEventListener('submit', closeDropdown);
+  document.addEventListener('focusin', (event) => {
+    if (!event.target.matches(searchInputs) && !dropdown.contains(event.target)) closeDropdown();
   });
 
   window.addEventListener('resize', () => {
@@ -140,8 +135,12 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeDropdown();
+      return;
+    }
     const links = dropdown.querySelectorAll('.autocomplete-item');
-    if (!links.length || dropdown.style.display === 'none') return;
+    if (e.target !== activeInput || !links.length || dropdown.style.display === 'none') return;
 
     if (e.key === 'ArrowDown') {
       currentFocus++;
@@ -158,14 +157,12 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         window.location.href = links[currentFocus].href;
       }
-    } else if (e.key === 'Escape') {
-      dropdown.style.display = 'none';
     }
   });
 
   document.addEventListener('click', (e) => {
-    if (!dropdown.contains(e.target) && !e.target.matches('input[type="text"], input[type="search"], .search-bar__input, .catalog-search__input')) {
-      dropdown.style.display = 'none';
+    if (!dropdown.contains(e.target) && !e.target.matches(searchInputs)) {
+      closeDropdown();
     }
   });
 });

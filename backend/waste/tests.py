@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase, override_settings
-from django.utils import timezone
 
 from .admin import PointSuggestionAdmin
 from .models import DropoffPoint, PointSuggestion, PointSuggestionRateLimit, WasteItem
@@ -171,7 +170,6 @@ class WasteSearchMorphologyTests(TestCase):
         )
 
     def test_search_wordforms_plural_and_singular(self):
-        """Проверка поиска по разным словоформам (бутылка / бутылки, батарейка / батарейки)."""
         response = self.client.get("/api/waste/?search=бутылки")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -183,7 +181,6 @@ class WasteSearchMorphologyTests(TestCase):
         self.assertTrue(any(item["id"] == self.item2.id for item in data))
 
     def test_multi_word_search_strict_and(self):
-        """Проверка многословного поиска: 'пластиковая бутылка' находит бутылку, но не пакет."""
         response = self.client.get("/api/waste/?search=пластиковая+бутылка")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -193,7 +190,6 @@ class WasteSearchMorphologyTests(TestCase):
         self.assertNotIn(self.item3.id, item_ids)
 
     def test_search_by_code_intact(self):
-        """Проверка, что поиск по коду не сломался."""
         response = self.client.get("/api/waste/?search=PET-01")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -201,7 +197,6 @@ class WasteSearchMorphologyTests(TestCase):
         self.assertEqual(data[0]["id"], self.item1.id)
 
     def test_search_by_category_intact(self):
-        """Проверка, что поиск по категории не сломался."""
         response = self.client.get("/api/waste/?search=Пластик")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -447,6 +442,52 @@ class PointSuggestionAdminTests(TestCase):
         )
 
         self.model_admin.mark_approved(self.request, qs)
+        self.assertEqual(DropoffPoint.objects.count(), 1)
+
+    def test_mark_approved_skips_single_suggestion_without_coordinates(self):
+        suggestion_without_coords = PointSuggestion.objects.create(
+            name="Точка без координат",
+            address="г. Гомель, ул. Кирова, 10",
+            latitude=None,
+            longitude=None,
+            working_hours="09:00-18:00",
+            description="Без координат",
+            status=PointSuggestion.Status.PENDING,
+        )
+        qs = PointSuggestion.objects.filter(pk=suggestion_without_coords.pk)
+
+        self.model_admin.mark_approved(self.request, qs)
+        suggestion_without_coords.refresh_from_db()
+
+        self.assertEqual(
+            suggestion_without_coords.status,
+            PointSuggestion.Status.PENDING,
+        )
+        self.assertIsNone(suggestion_without_coords.created_point)
+        self.assertEqual(DropoffPoint.objects.count(), 0)
+
+    def test_mark_approved_bulk_skips_missing_coords_and_publishes_valid(self):
+        missing_coords = PointSuggestion.objects.create(
+            name="Без координат",
+            address="г. Гомель, ул. Пушкина, 1",
+            latitude=None,
+            longitude=Decimal("31.000000"),
+            working_hours="09:00-18:00",
+            description="Нет latitude",
+            status=PointSuggestion.Status.PENDING,
+        )
+        qs = PointSuggestion.objects.filter(
+            pk__in=[self.suggestion.pk, missing_coords.pk]
+        )
+
+        self.model_admin.mark_approved(self.request, qs)
+        self.suggestion.refresh_from_db()
+        missing_coords.refresh_from_db()
+
+        self.assertEqual(self.suggestion.status, PointSuggestion.Status.APPROVED)
+        self.assertIsNotNone(self.suggestion.created_point)
+        self.assertEqual(missing_coords.status, PointSuggestion.Status.PENDING)
+        self.assertIsNone(missing_coords.created_point)
         self.assertEqual(DropoffPoint.objects.count(), 1)
 
     def test_mark_rejected_does_not_create_point(self):

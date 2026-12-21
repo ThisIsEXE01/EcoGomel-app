@@ -13,6 +13,7 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
+copy .env.example .env
 python manage.py migrate
 python manage.py import_waste
 python manage.py import_dropoff_points
@@ -20,7 +21,7 @@ python manage.py runserver
 ```
 
 - The API is available at `http://localhost:8000/api/`.
-- The frontend is opened as a file: `frontend/index.html`. No local server is required.
+- Open the site at the same origin as Django. Opening `frontend/index.html` as a file uses the local Django server on port 8000.
 - The database is `backend/db.sqlite3`. It is listed in `.gitignore`, so after cloning the repository it must be created with `migrate` and the import commands.
 - If the database already exists, re-running the imports is optional. They update records instead of creating duplicates.
 
@@ -69,12 +70,8 @@ Do not hardcode API URLs in HTML pages: if the address changes, only `api.js` mu
 | GET | `/api/waste/` | `search`, `code`, `category`, `recyclable` | Waste list |
 | GET | `/api/waste/<id>/` | — | Single waste item |
 | GET | `/api/points/` | `waste_id` | Drop-off points |
-| GET | `/api/csrf/` | — | CSRF cookie and JSON with a `csrfToken` field |
-| POST | `/api/points/suggest/` | JSON | Submit a new drop-off point suggestion |
 
-Serve the form from the same origin as the API. Fetch the token from `GET /api/csrf/` and send it as `X-CSRFToken` with the cookie and JSON body. The required fields are `name` and `address`. Optional fields are `latitude` and `longitude` (paired), `working_hours`, `description`, `contact_email`, and `accepted_types` (an array of IDs). A successful submission returns `201` with status `pending`. Invalid input returns `400`, a CSRF failure returns `403`, a recent duplicate returns `409`, and exceeding five requests in 10 minutes from one IP returns `429`.
-
-The API returns arrays without pagination. It is read-only: `POST`, `PUT` and `DELETE` are not implemented.
+The list endpoints return arrays without pagination. The detail endpoint returns one object. These three endpoints accept GET requests.
 
 Waste item fields:
 
@@ -92,7 +89,7 @@ Drop-off point fields:
 - `latitude`, `longitude` — numbers;
 - `accepted_types` — array of categories.
 
-Search is a case-insensitive substring match without morphology: `?search=бутылки` finds PET bottles, while `?search=бутылка` does not. Keep this in mind for the search feature.
+Search matches Russian word forms case-insensitively. Each significant query word must match part of the name, category, code or a keyword. For example, `?search=шампунем+HDPE` finds HDPE bottles. The `category` filter matches the full category name case-insensitively.
 
 ## 5. Common errors
 
@@ -115,15 +112,9 @@ Search is a case-insensitive substring match without morphology: `?search=бут
 - `map.html` is not changed without the map owner;
 - the task is done in a separate branch from `develop`, the PR is small.
 
-## 7. Not connected yet
+## 7. Map
 
-- the map uses `localStorage`, not the API;
-- search on the main page is not implemented;
-- the demo block and sidebar on the main page contain test data;
-- there is no API for adding or deleting drop-off points;
-- production CORS and `ALLOWED_HOSTS` are not configured;
-- `84 C/PAP` and `ALU 41` have no dedicated icons, so their buttons are text-only;
-- there are no automated API tests.
+The map loads points from `GET /api/points/`. The waste detail page uses the `waste_id` parameter to fetch matching points.
 
 ## 8. Links
 

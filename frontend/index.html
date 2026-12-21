@@ -56,14 +56,14 @@
         </p>
 
         <!-- Поисковая строка -->
-        <div class="search-bar">
+        <form class="search-bar" action="waste.html">
           <span class="search-bar__icon">
             <img src="search.svg" alt="Поиск">
           </span>
-          <input type="text" id="mainSearchInput" placeholder="Введите название предмета, например: аккумулятор, пластиковая бутылка..."
+          <input type="text" id="mainSearchInput" name="search" aria-label="Поиск отходов" placeholder="Введите название предмета, например: аккумулятор, пластиковая бутылка..."
             class="search-bar__input">
-          <button id="mainSearchBtn" class="btn btn--primary">Найти</button>
-        </div>
+          <button type="submit" id="mainSearchBtn" class="btn btn--primary">Найти</button>
+        </form>
 
         <!-- Быстрый выбор маркировки -->
         <div class="tags-section">
@@ -206,7 +206,11 @@
         try {
           const data = await EcoAPI.getPoints();
           allPoints = data.results ? data.results : data;
-          requestLocation();
+          if (allPoints.length) {
+            requestLocation();
+          } else {
+            mapInfoText.textContent = 'Пункты приёма пока не добавлены.';
+          }
         } catch (error) {
           console.error('Ошибка загрузки точек:', error);
           container.innerHTML = '<p style="color: #ef4444;">Не удалось загрузить данные.</p>';
@@ -309,18 +313,18 @@
               ? Math.round(p._distance) + ' м' 
               : (p._distance / 1000).toFixed(1) + ' км';
 
-            const tags = (p.accepted_types || []).slice(0, 2).map(t => `<span class="mini-tag">${t}</span>`).join('');
+            const tags = (p.accepted_types || []).slice(0, 2).map(t => `<span class="mini-tag">${escapeHtml(t)}</span>`).join('');
 
             const cardHTML = `
               <div class="point-card">
                 <div class="point-card__header">
-                  <h5>${p.name}</h5>
+                  <h5>${escapeHtml(p.name)}</h5>
                   <span class="point-card__dist">${distText}</span>
                 </div>
-                <p class="point-card__address">${p.address}</p>
+                <p class="point-card__address">${escapeHtml(p.address)}</p>
                 <div class="point-card__tags">${tags}</div>
                 <div class="point-card__footer">
-                  <span>${p.working_hours}</span>
+                  <span>${escapeHtml(p.working_hours)}</span>
                 </div>
               </div>
             `;
@@ -375,10 +379,6 @@
       '07': 'plastic_07.svg', 'PAP': 'paper_20.svg', '84': 'paper_84.svg',
       'GL': 'glass_70.svg', 'FE': 'metall_40.svg', 'ALU': 'alu_41.svg',
     };
-
-    function escapeHtml(value) {
-      return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
 
     function wasteCountLabel(count) {
       const mod10 = count % 10;
@@ -441,43 +441,23 @@
       renderWasteSections();
 
       const mainInput = document.getElementById('mainSearchInput');
-      const mainBtn = document.querySelector('.search-bar .btn--primary');
-
-      async function handleMainSearch() {
-        if (!mainInput) return;
-        const query = mainInput.value.trim().toLowerCase();
+      let searchVersion = 0;
+      mainInput.addEventListener('input', () => { searchVersion++; });
+      mainInput.form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const query = mainInput.value.trim();
         if (!query) return;
 
+        const version = ++searchVersion;
+        let target = `waste.html?search=${encodeURIComponent(query)}`;
         try {
-          const allWaste = await EcoAPI.getWaste();
-          
-          const foundList = allWaste.filter(item => {
-            const nameMatch = item.name && item.name.toLowerCase().includes(query);
-            const codeMatch = item.code && item.code.toLowerCase().includes(query);
-            const categoryMatch = item.category && item.category.toLowerCase().includes(query);
-            const keywordsMatch = Array.isArray(item.keywords) && item.keywords.some(k => k.toLowerCase().includes(query));
-            return nameMatch || codeMatch || categoryMatch || keywordsMatch;
-          });
-
-          if (foundList.length === 1) {
-            window.location.href = `waste.html?id=${foundList[0].id}`;
-          } else {
-            window.location.href = `waste.html?search=${encodeURIComponent(query)}`;
-          }
-        } catch (err) {
-          console.error('Ошибка поиска:', err);
-          window.location.href = `waste.html?search=${encodeURIComponent(query)}`;
+          const matches = await EcoAPI.getWaste({ search: query });
+          if (matches.length === 1) target = `waste.html?id=${matches[0].id}`;
+        } catch (error) {
+          console.warn('Не удалось загрузить результаты поиска:', error);
         }
-      }
-
-      if (mainBtn && mainInput) {
-        mainBtn.addEventListener('click', handleMainSearch);
-        mainInput.addEventListener('keypress', (e) => {
-          if (e.key === 'Enter') {
-            handleMainSearch();
-          }
-        });
-      }
+        if (version === searchVersion) window.location.href = target;
+      });
     });
   </script>
 
