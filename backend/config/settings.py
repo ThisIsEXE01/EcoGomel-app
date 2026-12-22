@@ -18,9 +18,10 @@ from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BASE_DIR.parent
 
-# Локальные переменные окружения. Файл backend/.env не коммитится.
-load_dotenv(BASE_DIR / ".env")
+load_dotenv(REPO_ROOT / ".env")
+load_dotenv(BASE_DIR / ".env", override=True)
 
 
 def env_bool(name: str, default: bool = False) -> bool:
@@ -30,46 +31,55 @@ def env_bool(name: str, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def env_list(name: str) -> list[str]:
-    value = os.environ.get(name, "")
-    return [item.strip() for item in value.split(",") if item.strip()]
-
-
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
+# SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_bool("DJANGO_DEBUG", False)
-
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
-if not SECRET_KEY:
-    if DEBUG:
-        SECRET_KEY = "django-insecure-dev-only-change-me"
-    else:
-        raise ImproperlyConfigured(
-            "DJANGO_SECRET_KEY is required when DJANGO_DEBUG=False. "
-            "Скопируйте backend/.env.example в backend/.env и заполните значения."
-        )
-elif not DEBUG and SECRET_KEY.startswith("django-insecure-"):
-    raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY must be a real secret when DJANGO_DEBUG=False, "
-        "not the development placeholder."
-    )
+raw_secret_key = (os.environ.get("DJANGO_SECRET_KEY") or "").strip()
+INSECURE_SECRET_KEYS = {
+    "",
+    "django-insecure-change-me",
+    "change-me",
+    "secret",
+    "dev-secret-key",
+    "test-secret-key",
+}
 
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
+if DEBUG:
+    SECRET_KEY = raw_secret_key or "django-insecure-dev-only-change-me"
+else:
+    if (
+        not raw_secret_key
+        or raw_secret_key.startswith("django-insecure-")
+        or raw_secret_key.lower() in INSECURE_SECRET_KEYS
+        or len(raw_secret_key) < 32
+    ):
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set to a strong non-test secret when DJANGO_DEBUG=False"
+        )
+    SECRET_KEY = raw_secret_key
+
+_allowed_hosts_raw = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in _allowed_hosts_raw.split(",")
+    if host.strip()
+]
 if DEBUG and not ALLOWED_HOSTS:
-    ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 
 
 # Application definition
 
 INSTALLED_APPS = [
-    'whitenoise.runserver_nostatic',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
+    'whitenoise.runserver_nostatic',
     'django.contrib.staticfiles',
     "corsheaders",
     'waste',
@@ -85,7 +95,6 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -117,6 +126,24 @@ DATABASES = {
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
+
+
+# Cache
+# https://docs.djangoproject.com/en/6.1/topics/cache/
+
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'cache_table',
+    }
+}
+
+TEST_RUNNER = "waste.test_runner.CacheTableTestRunner"
+
+# Доверенные прокси для безопасного определения IP при наличии HTTP_X_FORWARDED_FOR.
+# Указывайте только IP обратных прокси (например, {"127.0.0.1"} или IP nginx/ingress),
+# никогда не добавляйте публичные IP клиентов — иначе X-Forwarded-For можно подделать.
+TRUSTED_PROXIES = set()
 
 
 # Password validation
@@ -153,28 +180,50 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = '/static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_URL = 'static/'
+STATIC_ROOT = Path(
+    os.environ.get("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
+)
 
-# Фронтенд лежит в frontend/ и отдаётся WhiteNoise с корня сайта.
-# Это позволяет держать сайт и API на одном origin (например, на PythonAnywhere).
-WHITENOISE_ROOT = BASE_DIR.parent / 'frontend'
+FRONTEND_DIR = REPO_ROOT / "frontend"
+STATICFILES_DIRS = [FRONTEND_DIR] if FRONTEND_DIR.exists() else []
+
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
+WHITENOISE_ROOT = FRONTEND_DIR if FRONTEND_DIR.exists() else None
 WHITENOISE_INDEX_FILE = True
-WHITENOISE_AUTOREFRESH = DEBUG
 
 
-# Email в MVP не используется. При необходимости настроить SMTP
-# через переменные окружения и MAILERS/EMAIL_BACKEND.
+# Email
+# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-# CORS: локально фронтенд открывается как file:// (Origin: null),
-# поэтому в режиме разработки разрешаем все origin'ы.
-# При DEBUG=False на хостинге задаём реальные домены через DJANGO_CORS_ALLOWED_ORIGINS.
-CORS_ALLOW_ALL_ORIGINS = DEBUG
-CORS_ALLOWED_ORIGINS = env_list("DJANGO_CORS_ALLOWED_ORIGINS")
+MAILERS = {
+    'default': {
+        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+    },
+}
 
-# Домены, которым разрешены POST-запросы (например, админка за HTTPS-прокси).
-CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+def _env_origins(name: str, default: list[str]) -> list[str]:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
+DEFAULT_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+CORS_ALLOWED_ORIGINS = _env_origins("DJANGO_CORS_ALLOWED_ORIGINS", DEFAULT_ORIGINS)
+CSRF_TRUSTED_ORIGINS = _env_origins("DJANGO_CSRF_TRUSTED_ORIGINS", CORS_ALLOWED_ORIGINS)
+CORS_ALLOW_CREDENTIALS = env_bool("DJANGO_CORS_ALLOW_CREDENTIALS", True)
 
 # Production security settings
 # https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
