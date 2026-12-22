@@ -37,13 +37,29 @@ def env_bool(name: str, default: bool = False) -> bool:
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_bool("DJANGO_DEBUG", False)
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (
-    "django-insecure-1%w4m5d@m=cnxsygu9r=y!anyn01!@+p3ki88i6f$eaq7ci@vz"
-    if DEBUG
-    else ""
-)
-if not SECRET_KEY:
-    raise RuntimeError("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG=False")
+raw_secret_key = (os.environ.get("DJANGO_SECRET_KEY") or "").strip()
+INSECURE_SECRET_KEYS = {
+    "",
+    "django-insecure-change-me",
+    "change-me",
+    "secret",
+    "dev-secret-key",
+    "test-secret-key",
+}
+
+if DEBUG:
+    SECRET_KEY = raw_secret_key or "django-insecure-dev-only-change-me"
+else:
+    if (
+        not raw_secret_key
+        or raw_secret_key.startswith("django-insecure-")
+        or raw_secret_key.lower() in INSECURE_SECRET_KEYS
+        or len(raw_secret_key) < 32
+    ):
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set to a strong non-test secret when DJANGO_DEBUG=False"
+        )
+    SECRET_KEY = raw_secret_key
 
 _allowed_hosts_raw = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
 ALLOWED_HOSTS = [
@@ -194,16 +210,20 @@ MAILERS = {
     },
 }
 
-CORS_ALLOWED_ORIGINS = [
+def _env_origins(name: str, default: list[str]) -> list[str]:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+
+DEFAULT_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
 ]
 
-CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
-
-CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOWED_ORIGINS = _env_origins("DJANGO_CORS_ALLOWED_ORIGINS", DEFAULT_ORIGINS)
+CSRF_TRUSTED_ORIGINS = _env_origins("DJANGO_CSRF_TRUSTED_ORIGINS", CORS_ALLOWED_ORIGINS)
+CORS_ALLOW_CREDENTIALS = env_bool("DJANGO_CORS_ALLOW_CREDENTIALS", True)
 
 # Production security settings
 # https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
