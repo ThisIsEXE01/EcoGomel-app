@@ -16,3 +16,5 @@ bug№8 Card issuance error
 (Some locations have an incorrect address; all locations need to be double-checked (the screenshots show only the ones I found).Jira scrum 89)
 bug№9 Error displaying information
 (The display of information has not been configured in the "About the project" tab (see attached screenshot).Jira scrum 90)
+bug№10 Error navigating to an additional page
+(Nothing happens when clicking on the specific tab for navigating to an additional site (see attached screenshot).Jira scrum 91)
