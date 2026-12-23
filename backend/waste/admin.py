@@ -14,9 +14,43 @@ class WasteItemAdmin(admin.ModelAdmin):
 
 @admin.register(DropoffPoint)
 class DropoffPointAdmin(admin.ModelAdmin):
-    list_display = ("name", "address", "working_hours", "latitude", "longitude")
+    list_display = (
+        "id",
+        "name",
+        "address",
+        "working_hours",
+        "latitude",
+        "longitude",
+        "osm_link",
+    )
+    list_display_links = ("id", "name")
     search_fields = ("name", "address", "working_hours")
     filter_horizontal = ("accepted_types",)
+    readonly_fields = ("osm_link",)
+    fieldsets = (
+        (
+            "Основное",
+            {"fields": ("name", "address", "working_hours", "description")},
+        ),
+        (
+            "Координаты карты",
+            {"fields": ("latitude", "longitude", "osm_link")},
+        ),
+        (
+            "Принимаемые отходы",
+            {"fields": ("accepted_types",)},
+        ),
+    )
+
+    @admin.display(description="Карта")
+    def osm_link(self, obj):
+        if obj.pk and obj.latitude is not None and obj.longitude is not None:
+            url = (
+                f"https://www.openstreetmap.org/?mlat={obj.latitude}"
+                f"&mlon={obj.longitude}#map=16/{obj.latitude}/{obj.longitude}"
+            )
+            return format_html('<a href="{}" target="_blank" rel="noopener">OSM</a>', url)
+        return "—"
 
 
 @admin.register(PointSuggestion)
@@ -55,7 +89,7 @@ class PointSuggestionAdmin(admin.ModelAdmin):
 
         with transaction.atomic():
             suggestions = list(
-                queryset.select_for_update().select_related("created_point")
+                queryset.select_for_update().prefetch_related("accepted_types")
             )
             for suggestion in suggestions:
                 if suggestion.created_point_id is None:
