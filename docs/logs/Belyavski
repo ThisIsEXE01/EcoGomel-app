@@ -12,3 +12,9 @@ bug№6 Error deleting points from the map
 (When deleting a point from the map, a server error occurs, indicating that the point cannot be removed. Jira scrum 77)
 bug№7 Sorting search doesn't work
 (On the main page, searching or sorting by item name does not work; nothing happens when the "find" button is clicked. Jira scrum 78)
+bug№8 Card issuance error
+(Some locations have an incorrect address; all locations need to be double-checked (the screenshots show only the ones I found).Jira scrum 89)
+bug№9 Error displaying information
+(The display of information has not been configured in the "About the project" tab (see attached screenshot).Jira scrum 90)
+bug№10 Error navigating to an additional page
+(Nothing happens when clicking on the specific tab for navigating to an additional site (see attached screenshot).Jira scrum 91)
