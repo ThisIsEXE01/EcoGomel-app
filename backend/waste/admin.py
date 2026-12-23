@@ -1,8 +1,27 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db import transaction
 from django.utils.html import format_html
 
 from .models import DropoffPoint, PointSuggestion, WasteItem
+
+
+class DropoffPointAdminForm(forms.ModelForm):
+    class Meta:
+        model = DropoffPoint
+        fields = "__all__"
+
+    def clean_latitude(self):
+        latitude = self.cleaned_data.get("latitude")
+        if latitude is not None and not (-90 <= latitude <= 90):
+            raise forms.ValidationError("Широта должна быть в диапазоне от -90 до 90.")
+        return latitude
+
+    def clean_longitude(self):
+        longitude = self.cleaned_data.get("longitude")
+        if longitude is not None and not (-180 <= longitude <= 180):
+            raise forms.ValidationError("Долгота должна быть в диапазоне от -180 до 180.")
+        return longitude
 
 
 @admin.register(WasteItem)
@@ -14,6 +33,7 @@ class WasteItemAdmin(admin.ModelAdmin):
 
 @admin.register(DropoffPoint)
 class DropoffPointAdmin(admin.ModelAdmin):
+    form = DropoffPointAdminForm
     list_display = (
         "id",
         "name",
@@ -86,6 +106,7 @@ class PointSuggestionAdmin(admin.ModelAdmin):
     def mark_approved(self, request, queryset):
         published_count = 0
         missing_coords = []
+        invalid_coords = []
 
         with transaction.atomic():
             suggestions = list(
@@ -95,6 +116,16 @@ class PointSuggestionAdmin(admin.ModelAdmin):
                 if suggestion.created_point_id is None:
                     if suggestion.latitude is None or suggestion.longitude is None:
                         missing_coords.append(suggestion.pk)
+                        if suggestion.status != PointSuggestion.Status.PENDING:
+                            suggestion.status = PointSuggestion.Status.PENDING
+                            suggestion.save(update_fields=["status"])
+                        continue
+
+                    if not (
+                        -90 <= suggestion.latitude <= 90
+                        and -180 <= suggestion.longitude <= 180
+                    ):
+                        invalid_coords.append(suggestion.pk)
                         if suggestion.status != PointSuggestion.Status.PENDING:
                             suggestion.status = PointSuggestion.Status.PENDING
                             suggestion.save(update_fields=["status"])
@@ -131,6 +162,16 @@ class PointSuggestionAdmin(admin.ModelAdmin):
                 (
                     "Нельзя опубликовать предложения без координат "
                     f"(latitude/longitude): {ids}. Статус оставлен pending."
+                ),
+                level=messages.WARNING,
+            )
+        if invalid_coords:
+            ids = ", ".join(str(pk) for pk in invalid_coords)
+            self.message_user(
+                request,
+                (
+                    "Нельзя опубликовать предложения с некорректными координатами "
+                    f"(lat -90..90, lon -180..180): {ids}. Статус оставлен pending."
                 ),
                 level=messages.WARNING,
             )
