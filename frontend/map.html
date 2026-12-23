@@ -610,16 +610,30 @@
     let filterByDistance = false, isLocating = false;
     let isDataLoaded = false;
 
+    const gomel = L.latLng(52.4345, 30.9754);
+    const centerBounds = gomel.toBounds(30000);
     const map = L.map('map', {
       minZoom: 10,
+      maxBoundsViscosity: 1,
       bounceAtZoomLimits: false,
       zoomControl: false,
       attributionControl: false
-    }).setView([52.4345, 30.9754], 12);
+    }).setView(gomel, 12);
+
+    // Leaflet ограничивает весь экран. Добавляем по половине экрана,
+    // чтобы границы перемещения центра не зависели от масштаба и размера окна.
+    function updateMapBounds() {
+      const halfSize = map.getSize().divideBy(2);
+      const northWest = map.project(centerBounds.getNorthWest()).subtract(halfSize);
+      const southEast = map.project(centerBounds.getSouthEast()).add(halfSize);
+      map.setMaxBounds([map.unproject(northWest), map.unproject(southEast)]);
+    }
+
+    map.on('zoomend resize', updateMapBounds);
+    updateMapBounds();
     L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
       maxZoom: 19,
       noWrap: true,
-      bounds: [[-90, -180], [90, 180]],
       subdomains: 'abc',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
