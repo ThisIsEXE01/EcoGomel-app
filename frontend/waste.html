@@ -96,9 +96,48 @@
       transition: all 0.2s ease;
       cursor: pointer;
     }
-    .quick-cat-btn:hover, .quick-cat-btn.active {
+    .quick-cat-btn[data-category]:hover, .quick-cat-btn.active {
       background-color: var(--bg-card-hover);
       border-color: var(--accent-light);
+    }
+    .quick-cat-btn--reset {
+      display: inline-grid;
+      place-items: center;
+      flex: 0 0 40px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      background-color: rgb(255 120 120 / 12%);
+      border-color: rgb(255 120 120 / 32%);
+      color: #ff9090;
+    }
+    [data-theme="light"] .quick-cat-btn--reset {
+      color: #c94b51;
+    }
+    .quick-cat-btn--reset::before,
+    .quick-cat-btn--reset::after {
+      content: "";
+      grid-area: 1 / 1;
+      width: 16px;
+      height: 2px;
+      border-radius: 1px;
+      background-color: currentColor;
+      transform: rotate(45deg);
+    }
+    .quick-cat-btn--reset::after {
+      transform: rotate(-45deg);
+    }
+    .quick-cat-btn--reset[href]:hover {
+      background-color: rgb(255 120 120 / 20%);
+      border-color: #ef656e;
+    }
+    .quick-cat-btn--reset[aria-disabled="true"] {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .quick-cat-btn--reset:focus-visible {
+      outline: 2px solid var(--text-main);
+      outline-offset: 2px;
     }
 
     .categories-section-header {
@@ -319,12 +358,17 @@
         ? [...categoryNames, activeCategoryFilter]
         : categoryNames;
 
-      const quickButtonsHtml = quickCategoryNames.map(catName => {
-        const isActive = activeCategoryFilter === catName;
+      function catalogHref(category) {
         const params = new URLSearchParams();
         if (searchQuery) params.set('search', searchQuery);
-        if (!isActive) params.set('category', catName);
-        const href = params.size ? `waste.html?${params}` : 'waste.html';
+        if (category) params.set('category', category);
+        return params.size ? `waste.html?${params}` : 'waste.html';
+      }
+
+      const resetFilterHref = catalogHref();
+      const quickButtonsHtml = quickCategoryNames.map(catName => {
+        const isActive = activeCategoryFilter === catName;
+        const href = isActive ? resetFilterHref : catalogHref(catName);
         return `<a href="${escapeHtml(href)}" class="quick-cat-btn ${isActive ? 'active' : ''}" data-category="${escapeHtml(catName)}" aria-pressed="${isActive}">${escapeHtml(catName)}</a>`;
       }).join('');
 
@@ -386,10 +430,13 @@
           <button id="catalogSearchBtn" type="submit" class="btn btn--primary">Найти</button>
         </form>
 
-        <div class="quick-categories" ${quickCategoryNames.length === 0 ? 'style="display:none;"' : ''}>
+        <div class="quick-categories">
           <span class="quick-categories__label">Фильтр по категориям:</span>
           <div class="quick-categories__list">
             ${quickButtonsHtml}
+            <a class="quick-cat-btn quick-cat-btn--reset" aria-label="Сбросить фильтр"
+              ${activeCategoryFilter ? `href="${escapeHtml(resetFilterHref)}"` : 'role="link" aria-disabled="true"'}>
+            </a>
           </div>
         </div>
 
