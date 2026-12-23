@@ -100,6 +100,20 @@
       background-color: var(--bg-card-hover);
       border-color: var(--accent-light);
     }
+    .quick-cat-btn--reset {
+      background-color: #b4232a;
+      border-color: #b4232a;
+      color: #fff;
+      font-weight: 600;
+    }
+    .quick-cat-btn--reset:hover {
+      background-color: #921b22;
+      border-color: #921b22;
+    }
+    .quick-cat-btn--reset:focus-visible {
+      outline: 2px solid var(--text-main);
+      outline-offset: 2px;
+    }
 
     .categories-section-header {
       display: flex;
@@ -319,12 +333,17 @@
         ? [...categoryNames, activeCategoryFilter]
         : categoryNames;
 
-      const quickButtonsHtml = quickCategoryNames.map(catName => {
-        const isActive = activeCategoryFilter === catName;
+      function catalogHref(category) {
         const params = new URLSearchParams();
         if (searchQuery) params.set('search', searchQuery);
-        if (!isActive) params.set('category', catName);
-        const href = params.size ? `waste.html?${params}` : 'waste.html';
+        if (category) params.set('category', category);
+        return params.size ? `waste.html?${params}` : 'waste.html';
+      }
+
+      const resetFilterHref = catalogHref();
+      const quickButtonsHtml = quickCategoryNames.map(catName => {
+        const isActive = activeCategoryFilter === catName;
+        const href = isActive ? resetFilterHref : catalogHref(catName);
         return `<a href="${escapeHtml(href)}" class="quick-cat-btn ${isActive ? 'active' : ''}" data-category="${escapeHtml(catName)}" aria-pressed="${isActive}">${escapeHtml(catName)}</a>`;
       }).join('');
 
@@ -390,6 +409,7 @@
           <span class="quick-categories__label">Фильтр по категориям:</span>
           <div class="quick-categories__list">
             ${quickButtonsHtml}
+            ${activeCategoryFilter ? `<a href="${escapeHtml(resetFilterHref)}" class="quick-cat-btn quick-cat-btn--reset">Сбросить фильтр</a>` : ''}
           </div>
         </div>
 
