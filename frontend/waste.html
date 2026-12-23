@@ -96,7 +96,7 @@
       transition: all 0.2s ease;
       cursor: pointer;
     }
-    .quick-cat-btn:hover, .quick-cat-btn.active {
+    .quick-cat-btn[data-category]:hover, .quick-cat-btn.active {
       background-color: var(--bg-card-hover);
       border-color: var(--accent-light);
     }
@@ -107,19 +107,31 @@
       width: 40px;
       height: 40px;
       padding: 0;
-      background-color: #541d24;
-      border-color: #74313a;
-      color: #ffe4e7;
-      font-size: 1.5rem;
-      line-height: 1;
+      background-color: rgb(255 120 120 / 12%);
+      border-color: rgb(255 120 120 / 32%);
+      color: #ff9090;
     }
-    .quick-cat-btn--reset:hover {
-      background-color: #671e28;
+    [data-theme="light"] .quick-cat-btn--reset {
+      color: #c94b51;
+    }
+    .quick-cat-btn--reset::before,
+    .quick-cat-btn--reset::after {
+      content: "";
+      grid-area: 1 / 1;
+      width: 16px;
+      height: 2px;
+      border-radius: 1px;
+      background-color: currentColor;
+      transform: rotate(45deg);
+    }
+    .quick-cat-btn--reset::after {
+      transform: rotate(-45deg);
+    }
+    .quick-cat-btn--reset[href]:hover {
+      background-color: rgb(255 120 120 / 20%);
       border-color: #ef656e;
     }
     .quick-cat-btn--reset[aria-disabled="true"] {
-      background-color: #541d24;
-      border-color: #74313a;
       opacity: 0.6;
       cursor: default;
     }
@@ -424,7 +436,6 @@
             ${quickButtonsHtml}
             <a class="quick-cat-btn quick-cat-btn--reset" aria-label="Сбросить фильтр"
               ${activeCategoryFilter ? `href="${escapeHtml(resetFilterHref)}"` : 'role="link" aria-disabled="true"'}>
-              <span aria-hidden="true">×</span>
             </a>
           </div>
         </div>
