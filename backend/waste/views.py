@@ -16,6 +16,7 @@ import pymorphy3
 
 from .models import (
     DropoffPoint,
+    FeedbackMessage,
     PointSuggestion,
     PointSuggestionRateLimit,
     WasteItem,
@@ -239,10 +240,15 @@ def _get_client_ip(request) -> str:
     return remote_addr or '0.0.0.0'
 
 
-def _consume_rate_limit(ip: str, limit: int = 5, window_seconds: int = 600) -> bool:
+def _consume_rate_limit(
+    ip: str,
+    limit: int = 5,
+    window_seconds: int = 600,
+    scope: str = 'points-suggest-rate',
+) -> bool:
     now = timezone.now()
     expires_at = now + timezone.timedelta(seconds=window_seconds)
-    ip_key = salted_hmac('points-suggest-rate', ip, algorithm='sha256').hexdigest()
+    ip_key = salted_hmac(scope, ip, algorithm='sha256').hexdigest()
     PointSuggestionRateLimit.objects.get_or_create(
         pk=ip_key,
         defaults={'expires_at': expires_at},
@@ -379,7 +385,7 @@ def points_suggest(request):
         )
 
     client_ip = _get_client_ip(request)
-    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600):
+    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600, scope='points-suggest-rate'):
         return JsonResponse(
             {'error': 'Слишком много запросов. Попробуйте позже.'},
             status=429,
@@ -445,4 +451,107 @@ def points_suggest(request):
         },
         status=201,
         json_dumps_params={'ensure_ascii': False},
+    )
+
+
+# --- SCRUM-42: валидация и защита от спама для формы обратной связи ---
+
+def _validate_feedback_payload(data: dict) -> tuple[dict, dict]:
+    """Валидация формы обратной связи + honeypot."""
+    errors = {}
+
+    # Honeypot — боты обычно заполняют скрытое поле
+    if str(data.get("website", "") or "").strip():
+        errors["spam"] = "Обнаружен спам."
+        return {}, errors
+
+    name = str(data.get("name", "") or "").strip()
+    email = str(data.get("email", "") or "").strip()
+    message = str(data.get("message", "") or "").strip()
+
+    if len(name) < 2:
+        errors["name"] = "Укажите имя (минимум 2 символа)."
+    elif len(name) > 100:
+        errors["name"] = "Имя не должно превышать 100 символов."
+
+    if not message:
+        errors["message"] = "Напишите сообщение."
+    elif len(message) < 5:
+        errors["message"] = "Сообщение слишком короткое."
+    elif len(message) > 2000:
+        errors["message"] = "Сообщение не должно превышать 2000 символов."
+
+    if email:
+        try:
+            validate_email(email)
+        except ValidationError:
+            errors["email"] = "Некорректный формат email."
+        if len(email) > 254:
+            errors["email"] = "Email слишком длинный."
+
+    if errors:
+        return {}, errors
+
+    return {
+        "name": name,
+        "email": email,
+        "message": message,
+    }, {}
+
+
+@ensure_csrf_cookie
+def feedback_create(request):
+    """POST /api/feedback/ — приём сообщения обратной связи."""
+    if request.method != "POST":
+        return JsonResponse(
+            {"error": "Method not allowed"},
+            status=405,
+            headers={"Allow": "POST"},
+        )
+
+    client_ip = _get_client_ip(request)
+
+    # Rate-limit: 5 сообщений за 10 минут с одного IP (отдельный счётчик от points/suggest)
+    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600, scope="feedback-rate"):
+        return JsonResponse(
+            {"error": "Слишком много запросов. Попробуйте позже."},
+            status=429,
+            json_dumps_params={"ensure_ascii": False},
+        )
+
+    if request.content_type and "application/json" in request.content_type:
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return JsonResponse(
+                {"error": "Некорректный JSON."},
+                status=400,
+                json_dumps_params={"ensure_ascii": False},
+            )
+        if not isinstance(payload, dict):
+            return JsonResponse(
+                {"error": "Ожидается JSON-объект."},
+                status=400,
+                json_dumps_params={"ensure_ascii": False},
+            )
+    else:
+        payload = request.POST.dict()
+
+    cleaned, errors = _validate_feedback_payload(payload)
+    if errors:
+        return JsonResponse(
+            {"errors": errors},
+            status=400,
+            json_dumps_params={"ensure_ascii": False},
+        )
+
+    FeedbackMessage.objects.create(
+        **cleaned,
+        ip_address=client_ip,
+    )
+
+    return JsonResponse(
+        {"message": "Сообщение отправлено. Спасибо!"},
+        status=201,
+        json_dumps_params={"ensure_ascii": False},
     )

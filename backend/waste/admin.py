@@ -3,7 +3,7 @@ from django.contrib import admin, messages
 from django.db import transaction
 from django.utils.html import format_html
 
-from .models import DropoffPoint, PointSuggestion, WasteItem
+from .models import DropoffPoint, FeedbackMessage, PointSuggestion, WasteItem
 
 
 class DropoffPointAdminForm(forms.ModelForm):
@@ -206,3 +206,17 @@ class PointSuggestionAdmin(admin.ModelAdmin):
                 f"Нельзя отклонить уже опубликованные предложения (ID: {ids}).",
                 level=messages.WARNING,
             )
+
+
+@admin.register(FeedbackMessage)
+class FeedbackMessageAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "email", "is_read", "created_at", "short_message")
+    list_filter = ("is_read", "created_at")
+    search_fields = ("name", "email", "message")
+    readonly_fields = ("ip_address", "created_at")
+    list_editable = ("is_read",)
+    ordering = ("-created_at",)
+
+    @admin.display(description="Сообщение")
+    def short_message(self, obj):
+        return obj.message[:60] + ("…" if len(obj.message) > 60 else "")
