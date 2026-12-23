@@ -26,8 +26,8 @@ class DropoffPointAdminForm(forms.ModelForm):
 
 @admin.register(WasteItem)
 class WasteItemAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "category", "recyclable", "map_filter_category")
-    list_filter = ("recyclable", "category", "map_filter_category")
+    list_display = ("name", "code", "recyclable", "category", "map_filter_category")
+    list_filter = ("category", "recyclable", "map_filter_category")
     search_fields = ("name", "code", "category")
 
 
@@ -110,7 +110,9 @@ class PointSuggestionAdmin(admin.ModelAdmin):
 
         with transaction.atomic():
             suggestions = list(
-                queryset.select_for_update().prefetch_related("accepted_types")
+                queryset.select_for_update()
+                .select_related("created_point")
+                .prefetch_related("accepted_types")
             )
             for suggestion in suggestions:
                 if suggestion.created_point_id is None:
