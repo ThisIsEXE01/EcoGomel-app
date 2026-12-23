@@ -690,6 +690,13 @@ a.card {
   align-items: center;
   text-align: center;
   padding: 32px 24px;
+  cursor: default;
+  transition: none;
+}
+
+.card--stat:hover {
+  background-color: var(--bg-card);
+  transform: none;
 }
 
 .stat-number {
@@ -1072,4 +1079,39 @@ body.menu-open {
   color: var(--accent-light);
   font-size: 0.9rem;
   line-height: 1.4;
+}
+
+/* Футер: выравнивание с иконкой GitHub */
+.footer__bottom-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.github-link:hover {
+  color: var(--text-main);
+  transform: scale(1.1);
+}
+
+.github-link svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  display: block;
+}
+
+@media (max-width: 600px) {
+  .footer__bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
 }
