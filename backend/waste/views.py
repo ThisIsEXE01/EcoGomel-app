@@ -240,10 +240,15 @@ def _get_client_ip(request) -> str:
     return remote_addr or '0.0.0.0'
 
 
-def _consume_rate_limit(ip: str, limit: int = 5, window_seconds: int = 600) -> bool:
+def _consume_rate_limit(
+    ip: str,
+    limit: int = 5,
+    window_seconds: int = 600,
+    scope: str = 'points-suggest-rate',
+) -> bool:
     now = timezone.now()
     expires_at = now + timezone.timedelta(seconds=window_seconds)
-    ip_key = salted_hmac('points-suggest-rate', ip, algorithm='sha256').hexdigest()
+    ip_key = salted_hmac(scope, ip, algorithm='sha256').hexdigest()
     PointSuggestionRateLimit.objects.get_or_create(
         pk=ip_key,
         defaults={'expires_at': expires_at},
@@ -369,7 +374,6 @@ def _validate_suggestion_payload(data: dict) -> tuple[dict, dict]:
     }
     return cleaned, {}
 
-
 @ensure_csrf_cookie
 def points_suggest(request):
     """POST /api/points/suggest/ — приём предложения нового пункта."""
@@ -381,7 +385,7 @@ def points_suggest(request):
         )
 
     client_ip = _get_client_ip(request)
-    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600):
+    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600, scope='points-suggest-rate'):
         return JsonResponse(
             {'error': 'Слишком много запросов. Попробуйте позже.'},
             status=429,
@@ -507,8 +511,8 @@ def feedback_create(request):
 
     client_ip = _get_client_ip(request)
 
-    # Rate-limit: 5 сообщений за 10 минут с одного IP
-    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600):
+    # Rate-limit: 5 сообщений за 10 минут с одного IP (отдельный счётчик от points/suggest)
+    if not _consume_rate_limit(client_ip, limit=5, window_seconds=600, scope="feedback-rate"):
         return JsonResponse(
             {"error": "Слишком много запросов. Попробуйте позже."},
             status=429,
