@@ -92,12 +92,13 @@
 
     .header__container {
       display: flex;
-      justify-content: space-between;
+      gap: 24px;
       align-items: center;
       height: 70px;
     }
 
     .logo {
+      margin-right: auto;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -136,6 +137,7 @@
     }
 
     .theme-toggle {
+      order: 1;
       background: transparent;
       border: 1px solid var(--border-color);
       border-radius: var(--radius-sm);
@@ -437,6 +439,8 @@
 
     /* ==================== 9. БУРГЕР-МЕНЮ И ШАПКА (как в style.css) ==================== */
     @media (max-width: 768px) {
+      .header__container { gap: 14px; }
+      .theme-toggle { order: 0; width: 40px; height: 40px; }
       /* Шапка выше боковой панели (z-index 1000), чтобы меню открывалось поверх */
       .header { z-index: 1100; }
       .burger { display: flex; }
@@ -486,6 +490,8 @@
         <span class="logo__text">ЭкоГомель</span>
       </a>
       
+      <button id="theme-toggle" class="theme-toggle" aria-label="Переключить тему"></button>
+
       <button class="burger" id="burger-btn" aria-label="Открыть меню" aria-controls="nav-menu" aria-expanded="false">
         <span></span>
         <span></span>
@@ -496,7 +502,6 @@
         <a href="index.html" class="nav__link">Поиск</a>
         <a href="map.html" class="nav__link active">Карта</a>
         <a href="about_project.html" class="nav__link">О проекте</a>
-        <button id="theme-toggle" class="theme-toggle" aria-label="Переключить тему"></button>
       </nav>
     </div>
   </header>
