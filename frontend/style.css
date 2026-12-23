@@ -72,12 +72,13 @@ body {
 
 .header__container {
   display: flex;
-  justify-content: space-between;
+  gap: 24px;
   align-items: center;
   height: 70px;
 }
 
 .logo {
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -116,6 +117,7 @@ body {
 
 /* Кнопка переключателя темы */
 .theme-toggle {
+  order: 1;
   background: transparent;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -892,6 +894,8 @@ body.menu-open {
 }
 
 @media (max-width: 768px) {
+  .header__container { gap: 14px; }
+  .theme-toggle { order: 0; width: 40px; height: 40px; }
   .burger {
     display: flex;
   }
@@ -927,6 +931,70 @@ body.menu-open {
   }
   .cards-grid {
     grid-template-columns: 1fr;
+  }
+
+  .popular {
+    padding: 24px 0;
+  }
+  .popular .section-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-bottom: 16px;
+  }
+  .popular .section-title {
+    width: 100%;
+    margin-bottom: 0;
+    font-size: 1.4rem;
+  }
+  .popular .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .popular .cards-grid > p {
+    grid-column: 1 / -1;
+  }
+  .popular .card {
+    padding: 14px 10px;
+    gap: 6px;
+    align-items: center;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .popular .card__title {
+    font-size: 1rem;
+  }
+  .popular .card__count {
+    margin-top: auto;
+  }
+
+  /* На телефоне все части памятки образуют одну карточку. */
+  .main-content {
+    gap: 0;
+    padding: 18px;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+  }
+  .main-content > .info-card {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  .main-content > .info-card + .info-card {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+  }
+  .steps-list li {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    gap: 2px 10px;
+  }
+  .steps-list .step-num {
+    grid-row: 1 / span 2;
   }
   
   /* Поисковая строка на главной */
