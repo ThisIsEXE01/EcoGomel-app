@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db import transaction
 from django.utils.html import format_html
@@ -5,18 +6,71 @@ from django.utils.html import format_html
 from .models import DropoffPoint, PointSuggestion, WasteItem
 
 
+class DropoffPointAdminForm(forms.ModelForm):
+    class Meta:
+        model = DropoffPoint
+        fields = "__all__"
+
+    def clean_latitude(self):
+        latitude = self.cleaned_data.get("latitude")
+        if latitude is not None and not (-90 <= latitude <= 90):
+            raise forms.ValidationError("Широта должна быть в диапазоне от -90 до 90.")
+        return latitude
+
+    def clean_longitude(self):
+        longitude = self.cleaned_data.get("longitude")
+        if longitude is not None and not (-180 <= longitude <= 180):
+            raise forms.ValidationError("Долгота должна быть в диапазоне от -180 до 180.")
+        return longitude
+
+
 @admin.register(WasteItem)
 class WasteItemAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "category", "recyclable", "map_filter_category")
-    list_filter = ("recyclable", "category", "map_filter_category")
+    list_display = ("name", "code", "recyclable", "category", "map_filter_category")
+    list_filter = ("category", "recyclable", "map_filter_category")
     search_fields = ("name", "code", "category")
 
 
 @admin.register(DropoffPoint)
 class DropoffPointAdmin(admin.ModelAdmin):
-    list_display = ("name", "address", "working_hours", "latitude", "longitude")
+    form = DropoffPointAdminForm
+    list_display = (
+        "id",
+        "name",
+        "address",
+        "working_hours",
+        "latitude",
+        "longitude",
+        "osm_link",
+    )
+    list_display_links = ("id", "name")
     search_fields = ("name", "address", "working_hours")
     filter_horizontal = ("accepted_types",)
+    readonly_fields = ("osm_link",)
+    fieldsets = (
+        (
+            "Основное",
+            {"fields": ("name", "address", "working_hours", "description")},
+        ),
+        (
+            "Координаты карты",
+            {"fields": ("latitude", "longitude", "osm_link")},
+        ),
+        (
+            "Принимаемые отходы",
+            {"fields": ("accepted_types",)},
+        ),
+    )
+
+    @admin.display(description="Карта")
+    def osm_link(self, obj):
+        if obj.pk and obj.latitude is not None and obj.longitude is not None:
+            url = (
+                f"https://www.openstreetmap.org/?mlat={obj.latitude}"
+                f"&mlon={obj.longitude}#map=16/{obj.latitude}/{obj.longitude}"
+            )
+            return format_html('<a href="{}" target="_blank" rel="noopener">OSM</a>', url)
+        return "—"
 
 
 @admin.register(PointSuggestion)
@@ -52,15 +106,28 @@ class PointSuggestionAdmin(admin.ModelAdmin):
     def mark_approved(self, request, queryset):
         published_count = 0
         missing_coords = []
+        invalid_coords = []
 
         with transaction.atomic():
             suggestions = list(
-                queryset.select_for_update().select_related("created_point")
+                queryset.select_for_update()
+                .select_related("created_point")
+                .prefetch_related("accepted_types")
             )
             for suggestion in suggestions:
                 if suggestion.created_point_id is None:
                     if suggestion.latitude is None or suggestion.longitude is None:
                         missing_coords.append(suggestion.pk)
+                        if suggestion.status != PointSuggestion.Status.PENDING:
+                            suggestion.status = PointSuggestion.Status.PENDING
+                            suggestion.save(update_fields=["status"])
+                        continue
+
+                    if not (
+                        -90 <= suggestion.latitude <= 90
+                        and -180 <= suggestion.longitude <= 180
+                    ):
+                        invalid_coords.append(suggestion.pk)
                         if suggestion.status != PointSuggestion.Status.PENDING:
                             suggestion.status = PointSuggestion.Status.PENDING
                             suggestion.save(update_fields=["status"])
@@ -97,6 +164,16 @@ class PointSuggestionAdmin(admin.ModelAdmin):
                 (
                     "Нельзя опубликовать предложения без координат "
                     f"(latitude/longitude): {ids}. Статус оставлен pending."
+                ),
+                level=messages.WARNING,
+            )
+        if invalid_coords:
+            ids = ", ".join(str(pk) for pk in invalid_coords)
+            self.message_user(
+                request,
+                (
+                    "Нельзя опубликовать предложения с некорректными координатами "
+                    f"(lat -90..90, lon -180..180): {ids}. Статус оставлен pending."
                 ),
                 level=messages.WARNING,
             )
