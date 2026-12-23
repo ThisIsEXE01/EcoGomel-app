@@ -101,14 +101,27 @@
       border-color: var(--accent-light);
     }
     .quick-cat-btn--reset {
-      background-color: #b4232a;
-      border-color: #b4232a;
-      color: #fff;
-      font-weight: 600;
+      display: inline-grid;
+      place-items: center;
+      flex: 0 0 40px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      background-color: #541d24;
+      border-color: #74313a;
+      color: #ffe4e7;
+      font-size: 1.5rem;
+      line-height: 1;
     }
     .quick-cat-btn--reset:hover {
-      background-color: #921b22;
-      border-color: #921b22;
+      background-color: #671e28;
+      border-color: #ef656e;
+    }
+    .quick-cat-btn--reset[aria-disabled="true"] {
+      background-color: #541d24;
+      border-color: #74313a;
+      opacity: 0.6;
+      cursor: default;
     }
     .quick-cat-btn--reset:focus-visible {
       outline: 2px solid var(--text-main);
@@ -405,11 +418,14 @@
           <button id="catalogSearchBtn" type="submit" class="btn btn--primary">Найти</button>
         </form>
 
-        <div class="quick-categories" ${quickCategoryNames.length === 0 ? 'style="display:none;"' : ''}>
+        <div class="quick-categories">
           <span class="quick-categories__label">Фильтр по категориям:</span>
           <div class="quick-categories__list">
             ${quickButtonsHtml}
-            ${activeCategoryFilter ? `<a href="${escapeHtml(resetFilterHref)}" class="quick-cat-btn quick-cat-btn--reset">Сбросить фильтр</a>` : ''}
+            <a class="quick-cat-btn quick-cat-btn--reset" aria-label="Сбросить фильтр"
+              ${activeCategoryFilter ? `href="${escapeHtml(resetFilterHref)}"` : 'role="link" aria-disabled="true"'}>
+              <span aria-hidden="true">×</span>
+            </a>
           </div>
         </div>
 
