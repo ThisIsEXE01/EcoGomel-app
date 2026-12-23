@@ -148,7 +148,7 @@ class PointSuggestionRateLimit(models.Model):
 class FeedbackMessage(models.Model):
     """Сообщения из формы обратной связи.
 
-    Email опциональный — не храним лишние персональные данные.
+    Email опциональный.
     """
     name = models.CharField(max_length=100)
     email = models.EmailField(blank=True, default="")
